@@ -1,0 +1,31 @@
+Vagrant.configure("2") do |config|
+  # Global configuration
+  config.vm.box = "ubuntu/jammy64"
+  
+  # Global provider settings
+  config.vm.provider "virtualbox" do |vb|
+    vb.memory = 1024
+    vb.cpus = 1
+    vb.gui = false
+  end
+  
+  # Disable shared folders for WSL2 compatibility
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  # SINGLE SERVER NODE
+  config.vm.define "agiS" do |server|
+    server.vm.hostname = "agiS"
+    server.vm.network "private_network", ip: "192.168.56.110"
+    
+    # VirtualBox specific settings
+    server.vm.provider "virtualbox" do |vb|
+      vb.name = "agiS"
+    end
+    
+    # Provisioning scripts
+    server.vm.provision "shell", path: "scripts/install_common.sh"
+    server.vm.provision "shell", path: "scripts/install_k3s_server.sh"
+    server.vm.provision "shell", path: "scripts/setup_kubeconfig.sh"
+    server.vm.provision "shell", path: "scripts/deploy_applications.sh"
+  end
+end
