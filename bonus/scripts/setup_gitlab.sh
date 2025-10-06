@@ -36,8 +36,7 @@ global:
         region: us-east-1
         pathStyle: true
 
-certmanager:
-  install: false
+# certmanager is disabled by default in newer versions
 
 nginx-ingress:
   enabled: false
@@ -54,8 +53,6 @@ gitlab:
     extraEnv:
       GITLAB_HTTPS: false
   sidekiq:
-    replicas: 1
-  task-runner:
     replicas: 1
   toolbox:
     enabled: true

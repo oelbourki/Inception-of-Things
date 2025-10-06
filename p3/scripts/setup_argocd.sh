@@ -22,7 +22,7 @@ echo "Password saved to /tmp/argocd-password.txt"
 
 # Apply Argo CD application
 echo "📋 Applying Argo CD application..."
-kubectl apply -f /vagrant/confs/argocd-app.yaml
+kubectl apply -f ~/Inception-of-Things/p3/confs/argocd-app.yaml
 
 # Wait for application to be synced
 echo "⏳ Waiting for application to be synced..."

@@ -18,21 +18,47 @@ k3d cluster create iot-cluster \
 echo "⏳ Waiting for cluster to be ready..."
 kubectl wait --for=condition=Ready nodes --all --timeout=300s
 
+# Fix kubeconfig permissions
+echo "🔧 Fixing kubeconfig permissions..."
+K3D_KUBECONFIG=$(k3d kubeconfig write iot-cluster)
+if [ -f "$K3D_KUBECONFIG" ]; then
+    chmod 644 "$K3D_KUBECONFIG" 2>/dev/null || true
+    echo "✅ Kubeconfig permissions fixed"
+else
+    echo "⚠️  Kubeconfig not found at $K3D_KUBECONFIG"
+fi
+
 # Create required namespaces
 echo "📁 Creating required namespaces..."
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
 kubectl create namespace dev --dry-run=client -o yaml | kubectl apply -f -
 
-# Install Traefik Ingress Controller
-echo "🌐 Installing Traefik Ingress Controller..."
-kubectl apply -f https://raw.githubusercontent.com/traefik/traefik/v2.10/docs/content/reference/dynamic-configuration/kubernetes-crd-definition-v1.yml
-kubectl apply -f https://raw.githubusercontent.com/traefik/traefik/v2.10/docs/content/reference/dynamic-configuration/kubernetes-crd-definition-v1beta1.yml
+# Install Traefik Ingress Controller using Helm
+echo "🌐 Installing Traefik Ingress Controller using Helm..."
 
-# Wait for CRDs to be ready
-sleep 10
+# Add Traefik Helm repository
+helm repo add traefik https://traefik.github.io/charts
+helm repo update
 
-# Install Traefik
-kubectl apply -f https://raw.githubusercontent.com/traefik/traefik/v2.10/docs/content/user-guides/crd-acme/static/kubernetes-crd.yml
+# Check if Traefik is already installed and uninstall if needed
+if helm list -n kube-system | grep -q traefik; then
+    echo "🔄 Traefik already installed, upgrading..."
+    helm upgrade traefik traefik/traefik \
+      --namespace kube-system \
+      --set service.type=LoadBalancer \
+      --set ports.web.port=80 \
+      --set ports.websecure.port=443 \
+      --wait
+else
+    echo "📦 Installing Traefik..."
+    helm install traefik traefik/traefik \
+      --namespace kube-system \
+      --create-namespace \
+      --set service.type=LoadBalancer \
+      --set ports.web.port=80 \
+      --set ports.websecure.port=443 \
+      --wait
+fi
 
 # Wait for Traefik to be ready
 echo "⏳ Waiting for Traefik to be ready..."

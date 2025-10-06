@@ -6,7 +6,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: 'https://github.com/agi/agi-iot-config'  # must be public
+    repoURL: 'https://github.com/oelbourki/oelbourki-iot-config'  # Updated to use your GitHub
     targetRevision: HEAD
     path: ./k8s  # path inside repo that contains deployment.yaml
   destination:

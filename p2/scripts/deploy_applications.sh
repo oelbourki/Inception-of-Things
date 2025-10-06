@@ -3,6 +3,9 @@ set -euxo pipefail
 
 echo "🚀 Deploying applications and Ingress..."
 
+# Set kubeconfig
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+
 # Wait for K3s to be ready
 echo "⏳ Waiting for K3s to be ready..."
 sleep 60

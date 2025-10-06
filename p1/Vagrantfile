@@ -20,10 +20,13 @@ Vagrant.configure("2") do |config|
     # VirtualBox specific settings
     server.vm.provider "virtualbox" do |vb|
       vb.name = "agiS"
+      vb.memory = 2048  # 2GB RAM for server
+      vb.cpus = 2       # 2 CPUs for server
     end
     
     # Provisioning scripts
     server.vm.provision "shell", path: "scripts/install_common.sh"
+    server.vm.provision "shell", path: "scripts/fix_network.sh"
     server.vm.provision "shell", path: "scripts/install_k3s_server.sh"
     server.vm.provision "shell", path: "scripts/setup_kubeconfig.sh"
   end
@@ -36,10 +39,50 @@ Vagrant.configure("2") do |config|
     # VirtualBox specific settings
     worker.vm.provider "virtualbox" do |vb|
       vb.name = "agiSW"
+      vb.memory = 1536  # 1.5GB RAM for worker
+      vb.cpus = 1       # 1 CPU for worker
     end
     
     # Provisioning scripts
     worker.vm.provision "shell", path: "scripts/install_common.sh"
+    worker.vm.provision "shell", path: "scripts/fix_network.sh"
     worker.vm.provision "shell", path: "scripts/install_k3s_agent.sh"
   end
+
+  # Post-provisioning verification
+  config.vm.provision "shell", run: "always", inline: <<-SHELL
+    echo "🔍 Running post-provisioning verification..."
+    sleep 30  # Give some time for services to stabilize
+    
+    # Run verification directly on server node (no vagrant command needed)
+    echo "🔍 Verifying K3s cluster status..."
+    export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+    
+    # Wait for API to be ready
+    for i in {1..20}; do
+        if kubectl get nodes >/dev/null 2>&1; then
+            echo "✅ K3s API is ready"
+            break
+        fi
+        echo "Attempt $i/20: Waiting for K3s API..."
+        sleep 5
+    done
+    
+    # Check cluster status
+    echo "📊 Cluster Information:"
+    kubectl get nodes -o wide || echo "❌ Failed to get nodes"
+    kubectl get pods --all-namespaces || echo "❌ Failed to get pods"
+    
+    # Check if both nodes are ready
+    NODE_COUNT=$(kubectl get nodes --no-headers | wc -l)
+    READY_NODES=$(kubectl get nodes --no-headers | grep -c "Ready" || echo "0")
+    
+    if [ "$NODE_COUNT" -eq 2 ] && [ "$READY_NODES" -eq 2 ]; then
+        echo "✅ Cluster is healthy with 2 ready nodes"
+    else
+        echo "⚠️  Cluster has $NODE_COUNT total nodes, $READY_NODES ready"
+    fi
+    
+    echo "✅ Post-provisioning verification completed!"
+  SHELL
 end
