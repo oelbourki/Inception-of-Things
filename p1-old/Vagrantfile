@@ -1,0 +1,172 @@
+Vagrant.configure("2") do |config|
+  # Global configuration
+  config.vm.box = "bento/debian-12"
+  
+  # Global provider settings
+  config.vm.provider "virtualbox" do |vb|
+    vb.memory = 4096  # Increased for better performance
+    vb.cpus = 4       # Increased for better performance
+    vb.gui = false
+  end
+  
+  # Enable shared folders for token sharing
+  config.vm.synced_folder ".", "/vagrant"
+
+  # SERVER NODE (oel-bourS)
+  config.vm.define "oel-bourS" do |server|
+    server.vm.hostname = "oel-bourS"
+    server.vm.network "private_network", ip: "192.168.56.110"
+    
+    server.vm.provider "virtualbox" do |vb|
+      vb.name = "oel-bourS"
+      vb.memory = 5120  # Increased for better performance
+      vb.cpus = 4       # Increased for better performance
+    end
+    # Optimized provisioning
+    server.vm.provision "shell", inline: <<-SHELL
+      set -e
+      
+      # Update system (parallel downloads)
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update -y
+      apt-get install -y curl wget net-tools jq
+      
+      # Configure network interface as eth1
+      # Find the second network interface (usually enp0s8)
+      # INTERFACE=$(ip link show | grep -E '^[0-9]+: enp0s' | head -1 | cut -d: -f2 | tr -d ' ')
+      # if [ -n "$INTERFACE" ]; then
+      #   # Rename interface to eth1
+      #   ip link set $INTERFACE down
+      #   ip link set $INTERFACE name eth1
+      #   ip link set eth1 up
+        
+      #   # Configure eth1 with static IP
+      #   ip addr add 192.168.56.110/24 dev eth1
+      #   ip link set eth1 up
+        
+      #   # Make it persistent
+      #   echo "auto eth1" >> /etc/network/interfaces
+      #   echo "iface eth1 inet static" >> /etc/network/interfaces
+      #   echo "    address 192.168.56.110" >> /etc/network/interfaces
+      #   echo "    netmask 255.255.255.0" >> /etc/network/interfaces
+      #   echo "    network 192.168.56.0" >> /etc/network/interfaces
+      #   echo "    broadcast 192.168.56.255" >> /etc/network/interfaces
+      # fi
+      
+      # Wait a bit for network to stabilize
+      sleep 5
+      
+      # Install K3s server
+      curl -sfL https://get.k3s.io | sh -s - server \
+        --write-kubeconfig-mode 644 \
+        --advertise-address 192.168.56.110 \
+        --node-ip 192.168.56.110 \
+        --flannel-iface eth1 \
+        --disable traefik \
+        --node-name oel-bourS
+      
+      # Wait for K3s to be ready
+      sleep 30
+      
+      # Get token and save it
+      cat /var/lib/rancher/k3s/server/node-token > /vagrant/k3s_token
+      chmod 644 /vagrant/k3s_token
+      
+      # Install kubectl
+      curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+      chmod +x kubectl
+      mv kubectl /usr/local/bin/
+      
+      # Set KUBECONFIG
+      export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+      echo 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml' >> ~/.bashrc
+      echo 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml' >> /root/.bashrc
+      echo 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml' >> /etc/bash.bashrc
+
+      
+      # Create kubectl alias as 'k'
+      echo 'alias k="kubectl"' >> ~/.bashrc
+      echo 'alias k="kubectl"' >> /root/.bashrc
+      
+      # Also add to /etc/bash.bashrc for all users
+      echo 'alias k="kubectl"' >> /etc/bash.bashrc
+      
+      echo "✅ K3s server installed on oel-bourS"
+    SHELL
+  end
+
+  # WORKER NODE (oel-bourSW)
+  config.vm.define "oel-bourSW" do |worker|
+    worker.vm.hostname = "oel-bourSW"
+    worker.vm.network "private_network", ip: "192.168.56.111"
+    
+    worker.vm.provider "virtualbox" do |vb|
+      vb.name = "oel-bourSW"
+      vb.memory = 4096  # Increased for better performance
+      vb.cpus = 3       # Increased for better performance
+    end
+    
+    # Add delay before starting worker
+    worker.vm.provision "shell", run: "always", inline: "sleep 30"
+    
+    # Simple provisioning
+    worker.vm.provision "shell", inline: <<-SHELL
+      # Update system
+      apt-get update -y
+      
+      # Install basic tools including networking
+      apt-get install -y curl wget net-tools
+      
+      # Configure network interface as eth1
+      # Find the second network interface (usually enp0s8)
+      # INTERFACE=$(ip link show | grep -E '^[0-9]+: enp0s' | head -1 | cut -d: -f2 | tr -d ' ')
+      # if [ -n "$INTERFACE" ]; then
+      #   # Rename interface to eth1
+      #   ip link set $INTERFACE down
+      #   ip link set $INTERFACE name eth1
+      #   ip link set eth1 up
+        
+      #   # Configure eth1 with static IP
+      #   ip addr add 192.168.56.111/24 dev eth1
+      #   ip link set eth1 up
+        
+      #   # Make it persistent
+      #   echo "auto eth1" >> /etc/network/interfaces
+      #   echo "iface eth1 inet static" >> /etc/network/interfaces
+      #   echo "    address 192.168.56.111" >> /etc/network/interfaces
+      #   echo "    netmask 255.255.255.0" >> /etc/network/interfaces
+      #   echo "    network 192.168.56.0" >> /etc/network/interfaces
+      #   echo "    broadcast 192.168.56.255" >> /etc/network/interfaces
+      # fi
+      
+      # Wait a bit for network to stabilize
+      sleep 5
+      
+      # Wait for token to be available
+      while [ ! -f /vagrant/k3s_token ]; do
+        echo "Waiting for token..."
+        sleep 5
+      done
+      
+      # Install K3s agent
+      curl -sfL https://get.k3s.io | sh -s - agent \
+        --server https://192.168.56.110:6443 \
+        --token $(cat /vagrant/k3s_token) \
+        --node-ip 192.168.56.111 \
+        --flannel-iface eth1 \
+        --node-name oel-bourSW
+      
+      # Set KUBECONFIG for worker (copy from server)
+      export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+      echo 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml' >> ~/.bashrc
+      echo 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml' >> /root/.bashrc
+      echo 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml' >> /etc/bash.bashrc
+      # Create kubectl alias as 'k'
+      echo 'alias k="kubectl"' >> ~/.bashrc
+      echo 'alias k="kubectl"' >> /root/.bashrc
+      echo 'alias k="kubectl"' >> /etc/bash.bashrc
+      
+      echo "✅ K3s agent installed on oel-bourSW"
+    SHELL
+  end
+end

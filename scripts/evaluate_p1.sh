@@ -1,15 +1,15 @@
 #!/bin/bash
 
 # =============================================================================
-# Part 1 Evaluation Script
+# Part 1 Evaluation - K3s and Vagrant
 # =============================================================================
-# This script evaluates Part 1 based on the correction requirements:
-# - Vagrantfile configuration
+# This script evaluates Part 1 according to the correction requirements:
+# - Vagrantfile configuration and content
 # - VM setup and connectivity
 # - K3s cluster functionality
 # =============================================================================
 
-set -euo pipefail
+set -uo pipefail
 
 # Colors for output
 RED='\033[0;31m'
@@ -19,10 +19,9 @@ BLUE='\033[0;34m'
 PURPLE='\033[0;35m'
 NC='\033[0m' # No Color
 
-# Evaluation counters
+# Counters
 PASSED=0
 FAILED=0
-TOTAL=0
 
 # Logging functions
 log_info() {
@@ -45,203 +44,303 @@ log_warning() {
 
 log_step() {
     echo -e "${PURPLE}[STEP]${NC} $1"
-    ((TOTAL++))
 }
 
-# Test functions
+# Check if we're in the right directory
+check_environment() {
+    log_step "Checking environment..."
+    
+    if [[ ! -d "p1" ]]; then
+        log_fail "p1 directory not found. Please run this script from the project root."
+        exit 1
+    fi
+    
+    log_success "Environment check passed"
+}
+
+# Part 1 - Configuration Tests
 test_vagrantfile_exists() {
     log_step "Testing Vagrantfile exists in p1 folder"
     
     if [[ -f "p1/Vagrantfile" ]]; then
-        log_success "Vagrantfile found in p1 folder"
+        log_success "Vagrantfile present in p1 folder"
     else
         log_fail "Vagrantfile not found in p1 folder"
+        return 1
     fi
 }
 
 test_vagrantfile_content() {
-    log_step "Testing Vagrantfile content"
+    log_step "Checking Vagrantfile content"
     
-    if [[ ! -f "p1/Vagrantfile" ]]; then
-        log_fail "Vagrantfile not found, skipping content test"
-        return
+    local vagrantfile="p1/Vagrantfile"
+    
+    # Check for basic Vagrant structure
+    if grep -q "Vagrant.configure" "$vagrantfile"; then
+        log_success "Vagrantfile has proper structure"
+    else
+        log_fail "Vagrantfile missing proper Vagrant.configure structure"
+        return 1
     fi
     
-    # Check for two VMs
-    VM_COUNT=$(grep -c "config.vm.define" p1/Vagrantfile || echo "0")
-    if [[ "$VM_COUNT" -eq 2 ]]; then
-        log_success "Vagrantfile contains 2 VMs"
+    # Check for Ubuntu box
+    if grep -q "ubuntu/jammy64" "$vagrantfile"; then
+        log_success "Using latest stable Ubuntu (jammy64)"
     else
-        log_fail "Vagrantfile should contain 2 VMs, found $VM_COUNT"
-    fi
-    
-    # Check for agiS VM
-    if grep -q "agiS" p1/Vagrantfile; then
-        log_success "Vagrantfile contains agiS (Server) VM"
-    else
-        log_fail "Vagrantfile missing agiS (Server) VM"
-    fi
-    
-    # Check for agiSW VM
-    if grep -q "agiSW" p1/Vagrantfile; then
-        log_success "Vagrantfile contains agiSW (ServerWorker) VM"
-    else
-        log_fail "Vagrantfile missing agiSW (ServerWorker) VM"
-    fi
-    
-    # Check for eth1 interface
-    if grep -q "eth1" p1/Vagrantfile; then
-        log_success "Vagrantfile contains eth1 interface configuration"
-    else
-        log_fail "Vagrantfile missing eth1 interface configuration"
+        log_fail "Not using latest stable Ubuntu distribution"
+        return 1
     fi
 }
 
-test_vm_connectivity() {
-    log_step "Testing VM connectivity"
+test_two_vms() {
+    log_step "Checking for two virtual machines"
+    
+    local vagrantfile="p1/Vagrantfile"
+    local vm_count=$(grep -c "config.vm.define" "$vagrantfile" || echo "0")
+    
+    if [[ "$vm_count" -eq 2 ]]; then
+        log_success "Found 2 virtual machines in Vagrantfile"
+    else
+        log_fail "Expected 2 VMs, found $vm_count"
+        return 1
+    fi
+}
+
+test_vm_names() {
+    log_step "Checking VM naming convention"
+    
+    local vagrantfile="p1/Vagrantfile"
+    
+    # Check for oel-bourS (Server)
+    if grep -q "oel-bourS" "$vagrantfile"; then
+        log_success "Found oel-bourS (Server) VM"
+    else
+        log_fail "Missing oel-bourS (Server) VM"
+        return 1
+    fi
+    
+    # Check for oel-bourSW (ServerWorker)
+    if grep -q "oel-bourSW" "$vagrantfile"; then
+        log_success "Found oel-bourSW (ServerWorker) VM"
+    else
+        log_fail "Missing oel-bourSW (ServerWorker) VM"
+        return 1
+    fi
+}
+
+test_network_configuration() {
+    log_step "Checking network configuration"
+    
+    local vagrantfile="p1/Vagrantfile"
+    
+    # Check for private network configuration
+    if grep -q "private_network" "$vagrantfile"; then
+        log_success "Private network configured"
+    else
+        log_fail "Private network not configured"
+        return 1
+    fi
+    
+    # Check for correct IP addresses
+    if grep -q "192.168.56.110" "$vagrantfile"; then
+        log_success "Server IP 192.168.56.110 configured"
+    else
+        log_fail "Server IP 192.168.56.110 not found"
+        return 1
+    fi
+    
+    if grep -q "192.168.56.111" "$vagrantfile"; then
+        log_success "Worker IP 192.168.56.111 configured"
+    else
+        log_fail "Worker IP 192.168.56.111 not found"
+        return 1
+    fi
+}
+
+# Part 1 - Usage Tests
+test_vm_status() {
+    log_step "Checking VM status"
+    
+    cd p1
     
     # Check if VMs are running
-    if vagrant status --machine-readable | grep -q "state,running"; then
+    if vagrant status | grep -q "running"; then
         log_success "VMs are running"
     else
-        log_fail "VMs are not running"
-        return
+        log_fail "VMs are not running. Please run: ./scripts/run_p1.sh"
+        cd ..
+        return 1
     fi
     
-    # Test SSH to agiS
-    if vagrant ssh agiS -c "echo 'SSH test successful'" >/dev/null 2>&1; then
-        log_success "SSH to agiS (Server) works"
+    cd ..
+}
+
+test_ssh_access() {
+    log_step "Testing SSH access to both VMs"
+    
+    cd p1
+    
+    # Test SSH to oel-bourS
+    if vagrant ssh oel-bourS -c "echo 'SSH test successful'" >/dev/null 2>&1; then
+        log_success "SSH access to oel-bourS working"
     else
-        log_fail "SSH to agiS (Server) failed"
+        log_fail "SSH access to oel-bourS failed"
+        cd ..
+        return 1
     fi
     
-    # Test SSH to agiSW
-    if vagrant ssh agiSW -c "echo 'SSH test successful'" >/dev/null 2>&1; then
-        log_success "SSH to agiSW (ServerWorker) works"
+    # Test SSH to oel-bourSW
+    if vagrant ssh oel-bourSW -c "echo 'SSH test successful'" >/dev/null 2>&1; then
+        log_success "SSH access to oel-bourSW working"
     else
-        log_fail "SSH to agiSW (ServerWorker) failed"
+        log_fail "SSH access to oel-bourSW failed"
+        cd ..
+        return 1
     fi
+    
+    cd ..
 }
 
 test_eth1_interfaces() {
     log_step "Testing eth1 interfaces"
     
-    # Check eth1 on agiS
-    if vagrant ssh agiS -c "ifconfig eth1" >/dev/null 2>&1; then
-        log_success "eth1 interface exists on agiS"
+    cd p1
+    
+    # Check eth1 on oel-bourS
+    if vagrant ssh oel-bourS -c "ifconfig eth1" >/dev/null 2>&1; then
+        log_success "eth1 interface exists on oel-bourS"
         
         # Get IP address
-        ETH1_IP=$(vagrant ssh agiS -c "ifconfig eth1 | grep 'inet ' | awk '{print \$2}'" | tr -d '\r\n')
-        if [[ -n "$ETH1_IP" ]]; then
-            log_success "eth1 IP on agiS: $ETH1_IP"
+        ETH1_IP=$(vagrant ssh oel-bourS -c "ifconfig eth1 | grep 'inet ' | awk '{print \$2}'" | tr -d '\r\n')
+        if [[ "$ETH1_IP" == "192.168.56.110" ]]; then
+            log_success "eth1 IP on oel-bourS: $ETH1_IP (correct)"
         else
-            log_fail "eth1 has no IP address on agiS"
+            log_fail "eth1 IP on oel-bourS: $ETH1_IP (expected: 192.168.56.110)"
         fi
     else
-        log_fail "eth1 interface not found on agiS"
+        log_fail "eth1 interface not found on oel-bourS"
+        cd ..
+        return 1
     fi
     
-    # Check eth1 on agiSW
-    if vagrant ssh agiSW -c "ifconfig eth1" >/dev/null 2>&1; then
-        log_success "eth1 interface exists on agiSW"
+    # Check eth1 on oel-bourSW
+    if vagrant ssh oel-bourSW -c "ifconfig eth1" >/dev/null 2>&1; then
+        log_success "eth1 interface exists on oel-bourSW"
         
         # Get IP address
-        ETH1_IP=$(vagrant ssh agiSW -c "ifconfig eth1 | grep 'inet ' | awk '{print \$2}'" | tr -d '\r\n')
-        if [[ -n "$ETH1_IP" ]]; then
-            log_success "eth1 IP on agiSW: $ETH1_IP"
+        ETH1_IP=$(vagrant ssh oel-bourSW -c "ifconfig eth1 | grep 'inet ' | awk '{print \$2}'" | tr -d '\r\n')
+        if [[ "$ETH1_IP" == "192.168.56.111" ]]; then
+            log_success "eth1 IP on oel-bourSW: $ETH1_IP (correct)"
         else
-            log_fail "eth1 has no IP address on agiSW"
+            log_fail "eth1 IP on oel-bourSW: $ETH1_IP (expected: 192.168.56.111)"
         fi
     else
-        log_fail "eth1 interface not found on agiSW"
+        log_fail "eth1 interface not found on oel-bourSW"
+        cd ..
+        return 1
     fi
+    
+    cd ..
 }
 
 test_hostnames() {
     log_step "Testing hostnames"
     
-    # Check agiS hostname
-    AGIS_HOSTNAME=$(vagrant ssh agiS -c "hostname" | tr -d '\r\n')
-    if [[ -n "$AGIS_HOSTNAME" ]]; then
-        log_success "agiS hostname: $AGIS_HOSTNAME"
+    cd p1
+    
+    # Check oel-bourS hostname
+    HOSTNAME_S=$(vagrant ssh oel-bourS -c "hostname" | tr -d '\r\n')
+    if [[ "$HOSTNAME_S" == "oel-bourS" ]]; then
+        log_success "oel-bourS hostname: $HOSTNAME_S (correct)"
     else
-        log_fail "Could not get agiS hostname"
+        log_fail "oel-bourS hostname: $HOSTNAME_S (expected: oel-bourS)"
     fi
     
-    # Check agiSW hostname
-    AGISW_HOSTNAME=$(vagrant ssh agiSW -c "hostname" | tr -d '\r\n')
-    if [[ -n "$AGISW_HOSTNAME" ]]; then
-        log_success "agiSW hostname: $AGISW_HOSTNAME"
+    # Check oel-bourSW hostname
+    HOSTNAME_SW=$(vagrant ssh oel-bourSW -c "hostname" | tr -d '\r\n')
+    if [[ "$HOSTNAME_SW" == "oel-bourSW" ]]; then
+        log_success "oel-bourSW hostname: $HOSTNAME_SW (correct)"
     else
-        log_fail "Could not get agiSW hostname"
+        log_fail "oel-bourSW hostname: $HOSTNAME_SW (expected: oel-bourSW)"
     fi
+    
+    cd ..
 }
 
 test_k3s_installation() {
     log_step "Testing K3s installation"
     
-    # Check K3s on agiS
-    if vagrant ssh agiS -c "systemctl is-active k3s" >/dev/null 2>&1; then
-        log_success "K3s is running on agiS"
+    cd p1
+    
+    # Check K3s on oel-bourS (server)
+    if vagrant ssh oel-bourS -c "systemctl is-active k3s" >/dev/null 2>&1; then
+        log_success "K3s server running on oel-bourS"
     else
-        log_fail "K3s is not running on agiS"
+        log_fail "K3s server not running on oel-bourS"
+        cd ..
+        return 1
     fi
     
-    # Check K3s on agiSW
-    if vagrant ssh agiSW -c "systemctl is-active k3s-agent" >/dev/null 2>&1; then
-        log_success "K3s agent is running on agiSW"
+    # Check K3s on oel-bourSW (agent)
+    if vagrant ssh oel-bourSW -c "systemctl is-active k3s-agent" >/dev/null 2>&1; then
+        log_success "K3s agent running on oel-bourSW"
     else
-        log_fail "K3s agent is not running on agiSW"
+        log_fail "K3s agent not running on oel-bourSW"
+        cd ..
+        return 1
     fi
+    
+    cd ..
 }
 
-test_cluster_connectivity() {
-    log_step "Testing cluster connectivity"
+test_k3s_cluster() {
+    log_step "Testing K3s cluster connectivity"
     
-    # Check kubectl access
-    if vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get nodes" >/dev/null 2>&1; then
-        log_success "kubectl access works on agiS"
+    cd p1
+    
+    # Test kubectl access
+    if vagrant ssh oel-bourS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get nodes" >/dev/null 2>&1; then
+        log_success "kubectl access working on oel-bourS"
     else
-        log_fail "kubectl access failed on agiS"
-        return
+        log_fail "kubectl access failed on oel-bourS"
+        cd ..
+        return 1
     fi
+    
+    # Get cluster nodes
+    log_info "Getting cluster nodes..."
+    vagrant ssh oel-bourS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get nodes -o wide"
     
     # Check node count
-    NODE_COUNT=$(vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get nodes --no-headers | wc -l" | tr -d '\r\n')
+    NODE_COUNT=$(vagrant ssh oel-bourS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get nodes --no-headers | wc -l" | tr -d '\r\n')
     if [[ "$NODE_COUNT" -eq 2 ]]; then
-        log_success "Cluster has 2 nodes as expected"
+        log_success "Cluster has 2 nodes (expected)"
     else
-        log_fail "Cluster should have 2 nodes, found $NODE_COUNT"
+        log_fail "Cluster has $NODE_COUNT nodes (expected: 2)"
     fi
     
-    # Check if both nodes are in the cluster
-    if vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get nodes | grep -q agiS" >/dev/null 2>&1; then
-        log_success "agiS node is in the cluster"
-    else
-        log_fail "agiS node not found in cluster"
-    fi
-    
-    if vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get nodes | grep -q agiSW" >/dev/null 2>&1; then
-        log_success "agiSW node is in the cluster"
-    else
-        log_fail "agiSW node not found in cluster"
-    fi
-}
-
-test_cluster_status() {
-    log_step "Testing cluster status"
-    
-    # Get detailed node information
-    log_info "Cluster nodes:"
-    vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get nodes -o wide"
-    
-    # Check node status
-    READY_NODES=$(vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get nodes | grep Ready | wc -l" | tr -d '\r\n')
+    # Check if both nodes are Ready
+    READY_NODES=$(vagrant ssh oel-bourS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get nodes --no-headers | grep Ready | wc -l" | tr -d '\r\n')
     if [[ "$READY_NODES" -eq 2 ]]; then
         log_success "Both nodes are in Ready state"
     else
-        log_fail "Expected 2 Ready nodes, found $READY_NODES"
+        log_fail "Only $READY_NODES nodes are Ready (expected: 2)"
     fi
+    
+    # Check node names
+    if vagrant ssh oel-bourS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get nodes --no-headers" | grep -q "oel-bours"; then
+        log_success "oel-bourS node found in cluster"
+    else
+        log_fail "oel-bourS node not found in cluster"
+    fi
+    
+    if vagrant ssh oel-bourS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get nodes --no-headers" | grep -q "oel-boursw"; then
+        log_success "oel-bourSW node found in cluster"
+    else
+        log_fail "oel-bourSW node not found in cluster"
+    fi
+    
+    cd ..
 }
 
 # Main evaluation function
@@ -258,34 +357,51 @@ main() {
     echo -e "${NC}"
     
     log_info "Starting Part 1 evaluation..."
+    echo ""
     
-    # Change to p1 directory
-    cd p1
-    
-    # Run all tests
+    # Part 1 - Configuration Tests
+    echo -e "${PURPLE}=== PART 1 - CONFIGURATION ===${NC}"
+    check_environment
     test_vagrantfile_exists
     test_vagrantfile_content
-    test_vm_connectivity
+    test_two_vms
+    test_vm_names
+    test_network_configuration
+    echo ""
+    
+    # Part 1 - Usage Tests
+    echo -e "${PURPLE}=== PART 1 - USAGE ===${NC}"
+    test_vm_status
+    test_ssh_access
     test_eth1_interfaces
     test_hostnames
     test_k3s_installation
-    test_cluster_connectivity
-    test_cluster_status
-    
-    # Show results
+    test_k3s_cluster
     echo ""
-    echo "╔══════════════════════════════════════════════════════════════╗"
-    echo "║                    EVALUATION RESULTS                       ║"
-    echo "╚══════════════════════════════════════════════════════════════╝"
-    echo -e "${GREEN}Passed: $PASSED${NC}"
-    echo -e "${RED}Failed: $FAILED${NC}"
-    echo -e "${BLUE}Total:  $TOTAL${NC}"
+    
+    # Summary
+    echo -e "${PURPLE}=== EVALUATION SUMMARY ===${NC}"
+    echo -e "Tests passed: ${GREEN}$PASSED${NC}"
+    echo -e "Tests failed: ${RED}$FAILED${NC}"
+    echo ""
     
     if [[ $FAILED -eq 0 ]]; then
-        echo -e "\n${GREEN}🎉 All tests passed! Part 1 is ready for evaluation.${NC}"
+        echo -e "${GREEN}🎉 ALL TESTS PASSED! Part 1 is ready for evaluation!${NC}"
+        echo ""
+        echo -e "${BLUE}📋 What was verified:${NC}"
+        echo "✅ Vagrantfile present and properly configured"
+        echo "✅ Two VMs (oel-bourS and oel-bourSW) with correct naming"
+        echo "✅ Latest stable Ubuntu distribution"
+        echo "✅ eth1 interfaces with correct IP addresses"
+        echo "✅ SSH access to both VMs"
+        echo "✅ Correct hostnames (oel-bourS and oel-bourSW)"
+        echo "✅ K3s server and agent running"
+        echo "✅ K3s cluster with both nodes connected and Ready"
+        echo ""
+        echo -e "${GREEN}🚀 Part 1 meets all correction requirements!${NC}"
         exit 0
     else
-        echo -e "\n${RED}❌ Some tests failed. Please fix the issues before evaluation.${NC}"
+        echo -e "${RED}❌ Some tests failed. Please fix the issues above.${NC}"
         exit 1
     fi
 }

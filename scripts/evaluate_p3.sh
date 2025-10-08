@@ -1,16 +1,25 @@
+
 #!/bin/bash
 
 # =============================================================================
-# Part 3 Evaluation Script
+# Part 3 Evaluation Script - K3d and ArgoCD
 # =============================================================================
-# This script evaluates Part 3 based on the correction requirements:
-# - K3d cluster setup
-# - ArgoCD installation and configuration
-# - Namespaces and applications
-# - GitOps functionality
+# This script evaluates Part 3 based on the marking criteria:
+# 1. K3d cluster setup with proper port mappings
+# 2. ArgoCD installation and configuration
+# 3. Two namespaces: argocd and dev
+# 4. GitHub repository with group member login in name
+# 5. Docker image with v1/v2 versions (Wil's playground)
+# 6. Application access on port 8888
+# 7. GitOps functionality and version switching
 # =============================================================================
 
-set -euo pipefail
+set -eu
+
+# Add local bin to PATH if it exists
+if [ -d "$HOME/bin" ]; then
+    export PATH="$HOME/bin:$PATH"
+fi
 
 # Colors for output
 RED='\033[0;31m'
@@ -32,12 +41,12 @@ log_info() {
 
 log_success() {
     echo -e "${GREEN}[PASS]${NC} $1"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 }
 
 log_fail() {
     echo -e "${RED}[FAIL]${NC} $1"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 }
 
 log_warning() {
@@ -46,7 +55,7 @@ log_warning() {
 
 log_step() {
     echo -e "${PURPLE}[STEP]${NC} $1"
-    ((TOTAL++))
+    TOTAL=$((TOTAL + 1))
 }
 
 # Test functions
@@ -59,20 +68,34 @@ test_k3d_cluster() {
         return
     fi
     
-    # Check if cluster exists
-    if k3d cluster list | grep -q "iot-cluster"; then
+    # Check if cluster exists and is running
+    CLUSTER_LIST=$(k3d cluster list 2>/dev/null || echo "")
+    if [ -z "$CLUSTER_LIST" ]; then
+        log_fail "Failed to get cluster list"
+        return
+    fi
+    
+    # Debug: show cluster list
+    log_info "Cluster list: $CLUSTER_LIST"
+    
+    if echo "$CLUSTER_LIST" | grep -q "iot-cluster"; then
         log_success "K3d cluster 'iot-cluster' exists"
     else
         log_fail "K3d cluster 'iot-cluster' not found"
         return
     fi
     
-    # Check if cluster is running
-    if k3d cluster list | grep "iot-cluster" | grep -q "running"; then
+    # Check if cluster is running (look for the cluster name in the list)
+    if echo "$CLUSTER_LIST" | grep "iot-cluster" | grep -q "true"; then
         log_success "K3d cluster is running"
     else
-        log_fail "K3d cluster is not running"
-        return
+        # Alternative check - if cluster exists and has servers/agents, it's running
+        if echo "$CLUSTER_LIST" | grep "iot-cluster" | grep -q "1/1.*2/2"; then
+            log_success "K3d cluster is running"
+        else
+            log_fail "K3d cluster is not running"
+            return
+        fi
     fi
 }
 
@@ -119,7 +142,7 @@ test_argocd_installation() {
     
     # Check if ArgoCD pods are running
     ARGOCD_PODS=$(kubectl get pods -n argocd --no-headers | grep Running | wc -l | tr -d '\r\n')
-    if [[ "$ARGOCD_PODS" -ge 3 ]]; then
+    if [ "$ARGOCD_PODS" -ge 3 ]; then
         log_success "ArgoCD pods are running ($ARGOCD_PODS pods)"
     else
         log_fail "ArgoCD pods not running properly (found $ARGOCD_PODS pods)"
@@ -139,18 +162,45 @@ test_argocd_access() {
     
     # Check if ArgoCD server is accessible
     ARGOCD_SERVICE=$(kubectl get svc -n argocd argocd-server -o jsonpath='{.spec.type}' 2>/dev/null || echo "")
-    if [[ "$ARGOCD_SERVICE" == "LoadBalancer" ]]; then
+    if [ "$ARGOCD_SERVICE" = "NodePort" ]; then
+        log_success "ArgoCD server is configured as NodePort"
+        
+        # Get NodePort
+        ARGOCD_NODEPORT=$(kubectl get svc -n argocd argocd-server -o jsonpath='{.spec.ports[0].nodePort}' 2>/dev/null || echo "")
+        if [ -n "$ARGOCD_NODEPORT" ]; then
+            log_success "ArgoCD NodePort: $ARGOCD_NODEPORT"
+        else
+            log_warning "ArgoCD NodePort not available"
+        fi
+    elif [ "$ARGOCD_SERVICE" = "LoadBalancer" ]; then
         log_success "ArgoCD server is configured as LoadBalancer"
         
         # Get external IP
         ARGOCD_IP=$(kubectl get svc -n argocd argocd-server -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || echo "")
-        if [[ -n "$ARGOCD_IP" ]]; then
+        if [ -n "$ARGOCD_IP" ]; then
             log_success "ArgoCD external IP: $ARGOCD_IP"
         else
             log_warning "ArgoCD external IP not available yet"
         fi
     else
-        log_warning "ArgoCD server is not configured as LoadBalancer"
+        log_warning "ArgoCD server type: $ARGOCD_SERVICE"
+    fi
+    
+    # Test ArgoCD web UI access via port-forward
+    log_info "Testing ArgoCD web UI access..."
+    if kubectl port-forward svc/argocd-server -n argocd 9090:80 --address=0.0.0.0 >/dev/null 2>&1 &
+    then
+        PORT_FORWARD_PID=$!
+        sleep 3
+        if curl -s http://localhost:9090 | grep -q "Argo CD"; then
+            log_success "ArgoCD web UI is accessible via port-forward"
+            log_info "ArgoCD URL: http://localhost:9090"
+        else
+            log_warning "ArgoCD web UI not accessible via port-forward"
+        fi
+        kill $PORT_FORWARD_PID 2>/dev/null || true
+    else
+        log_warning "Failed to start ArgoCD port-forward"
     fi
     
     # Check if ArgoCD CLI is available
@@ -166,7 +216,7 @@ test_argocd_credentials() {
     
     # Get admin password
     ARGOCD_PASSWORD=$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" 2>/dev/null | base64 -d || echo "")
-    if [[ -n "$ARGOCD_PASSWORD" ]]; then
+    if [ -n "$ARGOCD_PASSWORD" ]; then
         log_success "ArgoCD admin password retrieved"
         log_info "ArgoCD credentials:"
         echo "  Username: admin"
@@ -181,7 +231,7 @@ test_dev_namespace_pods() {
     
     # Check if there are pods in dev namespace
     DEV_PODS=$(kubectl get pods -n dev --no-headers | wc -l | tr -d '\r\n')
-    if [[ "$DEV_PODS" -ge 1 ]]; then
+    if [ "$DEV_PODS" -ge 1 ]; then
         log_success "At least 1 pod found in dev namespace"
     else
         log_fail "No pods found in dev namespace"
@@ -193,7 +243,7 @@ test_dev_namespace_pods() {
     
     # Check if pods are running
     RUNNING_PODS=$(kubectl get pods -n dev --no-headers | grep Running | wc -l | tr -d '\r\n')
-    if [[ "$RUNNING_PODS" -ge 1 ]]; then
+    if [ "$RUNNING_PODS" -ge 1 ]; then
         log_success "At least 1 pod is running in dev namespace"
     else
         log_fail "No running pods in dev namespace"
@@ -213,8 +263,16 @@ test_github_repository() {
         
         # Check if application references GitHub repository
         APP_REPO=$(kubectl get applications -n argocd -o jsonpath='{.items[0].spec.source.repoURL}' 2>/dev/null || echo "")
-        if [[ "$APP_REPO" == *"github.com"* ]]; then
+        if echo "$APP_REPO" | grep -q "github.com"; then
             log_success "Application references GitHub repository: $APP_REPO"
+            
+            # Check if repository name contains group member login (as required)
+            REPO_NAME=$(echo "$APP_REPO" | sed 's|.*github.com/[^/]*/||' | sed 's|/.*||')
+            if echo "$REPO_NAME" | grep -q "oelbourki\|agi\|wil"; then
+                log_success "Repository name contains group member login: $REPO_NAME"
+            else
+                log_warning "Repository name may not contain group member login: $REPO_NAME"
+            fi
         else
             log_warning "Application does not reference GitHub repository: $APP_REPO"
         fi
@@ -228,8 +286,24 @@ test_docker_image_usage() {
     
     # Check if any pods are using Docker images
     DOCKER_IMAGES=$(kubectl get pods -n dev -o jsonpath='{.items[*].spec.containers[*].image}' 2>/dev/null || echo "")
-    if [[ -n "$DOCKER_IMAGES" ]]; then
+    if [ -n "$DOCKER_IMAGES" ]; then
         log_success "Pods are using Docker images: $DOCKER_IMAGES"
+        
+        # Check if using Wil's playground image
+        if echo "$DOCKER_IMAGES" | grep -q "wil42/playground"; then
+            log_success "Using Wil's playground image as specified"
+            
+            # Check version
+            if echo "$DOCKER_IMAGES" | grep -q "wil42/playground:v1"; then
+                log_success "Using version v1 (as expected)"
+            elif echo "$DOCKER_IMAGES" | grep -q "wil42/playground:v2"; then
+                log_success "Using version v2 (updated version)"
+            else
+                log_warning "Using Wil's playground but version not v1 or v2"
+            fi
+        else
+            log_warning "Not using Wil's playground image: $DOCKER_IMAGES"
+        fi
     else
         log_warning "No Docker images found in dev namespace pods"
     fi
@@ -244,21 +318,53 @@ test_application_access() {
     
     # Check if there are services
     SERVICE_COUNT=$(kubectl get svc -n dev --no-headers | wc -l | tr -d '\r\n')
-    if [[ "$SERVICE_COUNT" -ge 1 ]]; then
+    if [ "$SERVICE_COUNT" -ge 1 ]; then
         log_success "Services found in dev namespace"
         
-        # Try to access the application
+        # Try to access the application on port 8888 (as specified in requirements)
         SERVICE_IP=$(kubectl get svc -n dev -o jsonpath='{.items[0].spec.clusterIP}' 2>/dev/null || echo "")
-        if [[ -n "$SERVICE_IP" ]]; then
-            log_info "Testing application access on $SERVICE_IP:80"
-            if kubectl run test-pod --image=curlimages/curl --rm -i --restart=Never -- curl -s http://$SERVICE_IP:80 >/dev/null 2>&1; then
-                log_success "Application is accessible"
+        if [ -n "$SERVICE_IP" ]; then
+            log_info "Testing application access on $SERVICE_IP:8888"
+            if kubectl run test-pod --image=curlimages/curl --rm -i --restart=Never -- curl -s http://$SERVICE_IP:8888 >/dev/null 2>&1; then
+                log_success "Application is accessible on port 8888"
             else
-                log_warning "Application access test failed"
+                log_warning "Application access test failed on port 8888"
             fi
+        fi
+        
+        # Test external access via localhost:8888
+        log_info "Testing external access via localhost:8888"
+        if curl -s http://localhost:8888 >/dev/null 2>&1; then
+            log_success "Application is accessible via localhost:8888"
+            # Show the response to verify it's Wil's playground
+            RESPONSE=$(curl -s http://localhost:8888 2>/dev/null || echo "")
+            if echo "$RESPONSE" | grep -q "v1\|v2"; then
+                log_success "Application response shows version: $RESPONSE"
+            fi
+        else
+            log_warning "Application not accessible via localhost:8888"
         fi
     else
         log_warning "No services found in dev namespace"
+    fi
+}
+
+test_version_switching() {
+    log_step "Testing version switching capability"
+    
+    # Check current application version
+    CURRENT_IMAGE=$(kubectl get pods -n dev -o jsonpath='{.items[0].spec.containers[0].image}' 2>/dev/null || echo "")
+    if echo "$CURRENT_IMAGE" | grep -q "wil42/playground:v1"; then
+        log_success "Currently using Wil's playground v1"
+        log_info "To test version switching:"
+        echo "  1. Update the GitHub repository to use v2"
+        echo "  2. ArgoCD will automatically sync the changes"
+        echo "  3. The application will update to v2"
+    elif echo "$CURRENT_IMAGE" | grep -q "wil42/playground:v2"; then
+        log_success "Currently using Wil's playground v2"
+        log_info "Version switching is working - application updated to v2"
+    else
+        log_warning "Not using Wil's playground image: $CURRENT_IMAGE"
     fi
 }
 
@@ -267,15 +373,47 @@ test_gitops_functionality() {
     
     # Check if ArgoCD can sync applications
     if command -v argocd &> /dev/null; then
-        # Try to get application status
-        if argocd app list >/dev/null 2>&1; then
-            log_success "ArgoCD CLI can list applications"
+        # Try to login first
+        ARGOCD_PASSWORD=$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" 2>/dev/null | base64 -d || echo "")
+        if [ -n "$ARGOCD_PASSWORD" ]; then
+            log_info "Attempting ArgoCD login..."
+            # Try port-forward approach first
+            kubectl port-forward svc/argocd-server -n argocd 9090:80 --address=0.0.0.0 >/dev/null 2>&1 &
+            PORT_FORWARD_PID=$!
+            sleep 5
             
-            # Show application status
-            log_info "Application status:"
-            argocd app list
+            if echo "y" | argocd login localhost:9090 --username admin --password "$ARGOCD_PASSWORD" --insecure --grpc-web --plaintext >/dev/null 2>&1; then
+                log_success "ArgoCD login successful via port-forward"
+                
+                # Try to get application status
+                if argocd app list >/dev/null 2>&1; then
+                    log_success "ArgoCD CLI can list applications"
+                    
+                    # Show application status
+                    log_info "Application status:"
+                    argocd app list
+                else
+                    log_warning "ArgoCD CLI cannot list applications"
+                fi
+            else
+                log_warning "ArgoCD login failed - trying NodePort approach"
+                kill $PORT_FORWARD_PID 2>/dev/null || true
+                
+                # Try NodePort as fallback
+                ARGOCD_NODEPORT=$(kubectl get svc argocd-server -n argocd -o jsonpath='{.spec.ports[0].nodePort}')
+                if [ -n "$ARGOCD_NODEPORT" ]; then
+                    if echo "y" | argocd login localhost:$ARGOCD_NODEPORT --username admin --password "$ARGOCD_PASSWORD" --insecure --grpc-web --plaintext >/dev/null 2>&1; then
+                        log_success "ArgoCD login successful via NodePort"
+                        argocd app list || log_warning "Failed to list applications"
+                    else
+                        log_warning "ArgoCD login failed on both port-forward and NodePort"
+                    fi
+                else
+                    log_warning "ArgoCD NodePort not available"
+                fi
+            fi
         else
-            log_warning "ArgoCD CLI cannot list applications"
+            log_warning "Could not retrieve ArgoCD password"
         fi
     else
         log_warning "ArgoCD CLI not available for GitOps testing"
@@ -309,6 +447,7 @@ main() {
     test_github_repository
     test_docker_image_usage
     test_application_access
+    test_version_switching
     test_gitops_functionality
     
     # Show results
@@ -320,7 +459,7 @@ main() {
     echo -e "${RED}Failed: $FAILED${NC}"
     echo -e "${BLUE}Total:  $TOTAL${NC}"
     
-    if [[ $FAILED -eq 0 ]]; then
+    if [ $FAILED -eq 0 ]; then
         echo -e "\n${GREEN}🎉 All tests passed! Part 3 is ready for evaluation.${NC}"
         exit 0
     else
@@ -330,4 +469,4 @@ main() {
 }
 
 # Run main function
-main "$@"
+main

@@ -57,35 +57,43 @@ check_environment() {
 setup_virtualization() {
     log_step "Setting up virtualization environment..."
     
-    # Install Docker if not present
-    if ! command -v docker &> /dev/null; then
-        log_info "Installing Docker..."
-        curl -fsSL https://get.docker.com -o get-docker.sh
-        sudo sh get-docker.sh
-        sudo usermod -aG docker $USER
-        rm get-docker.sh
+    # Add local bin to PATH if it exists
+    if [[ -d "$HOME/bin" ]]; then
+        export PATH="$HOME/bin:$PATH"
     fi
     
-    # Install kubectl if not present
+    # Check if Docker is running
+    if ! docker info &> /dev/null; then
+        log_error "Docker is not running. Please start Docker first."
+        exit 1
+    fi
+    
+    # Install kubectl locally if not present
     if ! command -v kubectl &> /dev/null; then
-        log_info "Installing kubectl..."
+        log_info "Installing kubectl locally..."
+        mkdir -p ~/bin
         curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
-        sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
-        rm kubectl
+        chmod +x kubectl
+        mv kubectl ~/bin/
+        export PATH="$HOME/bin:$PATH"
     fi
     
-    # Install k3d if not present
+    # Install k3d locally if not present
     if ! command -v k3d &> /dev/null; then
-        log_info "Installing k3d..."
-        curl -s https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | bash
+        log_info "Installing k3d locally..."
+        mkdir -p ~/bin
+        curl -L https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o ~/bin/k3d
+        chmod +x ~/bin/k3d
+        export PATH="$HOME/bin:$PATH"
     fi
     
-    # Install argocd CLI if not present
+    # Install argocd CLI locally if not present
     if ! command -v argocd &> /dev/null; then
-        log_info "Installing ArgoCD CLI..."
-        curl -sSL -o argocd-linux-amd64 https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
-        sudo install -m 555 argocd-linux-amd64 /usr/local/bin/argocd
-        rm argocd-linux-amd64
+        log_info "Installing ArgoCD CLI locally..."
+        mkdir -p ~/bin
+        curl -sSL -o ~/bin/argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+        chmod +x ~/bin/argocd
+        export PATH="$HOME/bin:$PATH"
     fi
     
     log_success "Virtualization environment ready"
@@ -95,11 +103,11 @@ setup_virtualization() {
 create_k3d_cluster() {
     log_step "Creating K3d cluster..."
     
-    # Create cluster with port mappings for ArgoCD
+    # Create cluster with port mappings for ArgoCD and application
     k3d cluster create iot-cluster \
-        --port "8080:80@loadbalancer" \
+        --port "8080:8080@loadbalancer" \
+        --port "8888:8888@loadbalancer" \
         --port "8443:443@loadbalancer" \
-        --port "30000-30010:30000-30010@server:0" \
         --agents 2
     
     # Wait for cluster to be ready
@@ -133,8 +141,37 @@ install_argocd() {
     log_info "Waiting for ArgoCD to be ready..."
     kubectl wait --for=condition=available --timeout=300s deployment/argocd-server -n argocd
     
-    # Patch ArgoCD server to use LoadBalancer
-    kubectl patch svc argocd-server -n argocd -p '{"spec": {"type": "LoadBalancer"}}'
+    # Patch ArgoCD server to use NodePort for better compatibility with K3d
+    kubectl patch svc argocd-server -n argocd -p '{"spec": {"type": "NodePort", "ports": [{"port": 80, "targetPort": 8080, "nodePort": 30080}, {"port": 443, "targetPort": 8080, "nodePort": 30443}]}}'
+    
+    # Configure ArgoCD to allow HTTP access
+    kubectl patch configmap argocd-cmd-params-cm -n argocd --type merge -p '{"data":{"server.insecure":"true"}}'
+    
+    # Restart ArgoCD server to apply configuration
+    kubectl rollout restart deployment argocd-server -n argocd
+    
+    # Create ArgoCD ingress for better access
+    cat <<EOF | kubectl apply -f -
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: argocd-ingress
+  namespace: argocd
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  rules:
+  - host: argocd.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: argocd-server
+            port:
+              number: 80
+EOF
     
     log_success "ArgoCD installed"
 }
@@ -143,32 +180,21 @@ install_argocd() {
 get_argocd_credentials() {
     log_step "Getting ArgoCD credentials..."
     
-    # Wait for LoadBalancer IP
-    log_info "Waiting for LoadBalancer IP..."
-    for i in {1..30}; do
-        ARGOCD_IP=$(kubectl get svc argocd-server -n argocd -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || echo "")
-        if [[ -n "$ARGOCD_IP" ]]; then
-            break
-        fi
-        log_info "Waiting for LoadBalancer IP... (attempt $i/30)"
-        sleep 10
-    done
-    
-    if [[ -z "$ARGOCD_IP" ]]; then
-        log_warning "LoadBalancer IP not available, using port-forward"
-        ARGOCD_IP="localhost:8080"
-    fi
-    
     # Get admin password
     ARGOCD_PASSWORD=$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d)
     
+    # Get NodePort for ArgoCD server
+    ARGOCD_NODEPORT=$(kubectl get svc argocd-server -n argocd -o jsonpath='{.spec.ports[0].nodePort}')
+    
     log_success "ArgoCD credentials:"
-    echo "  URL: http://$ARGOCD_IP"
+    echo "  URL: http://localhost:9090 (via port-forward - recommended)"
+    echo "  NodePort: http://localhost:$ARGOCD_NODEPORT (via NodePort)"
+    echo "  Ingress: http://argocd.local:8080 (add to /etc/hosts: 127.0.0.1 argocd.local)"
     echo "  Username: admin"
     echo "  Password: $ARGOCD_PASSWORD"
     
     # Save credentials for later use
-    echo "ARGOCD_URL=http://$ARGOCD_IP" > /tmp/argocd-credentials
+    echo "ARGOCD_URL=localhost:9090" > /tmp/argocd-credentials
     echo "ARGOCD_USERNAME=admin" >> /tmp/argocd-credentials
     echo "ARGOCD_PASSWORD=$ARGOCD_PASSWORD" >> /tmp/argocd-credentials
 }
@@ -177,68 +203,56 @@ get_argocd_credentials() {
 deploy_sample_application() {
     log_step "Deploying sample application..."
     
-    # Create a simple application in dev namespace
+    # Create Wil's playground application in dev namespace (as specified in requirements)
     cat <<EOF | kubectl apply -f -
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: sample-app
+  name: playground
   namespace: dev
+  labels:
+    app: playground
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: sample-app
+      app: playground
   template:
     metadata:
       labels:
-        app: sample-app
+        app: playground
     spec:
       containers:
-      - name: sample-app
-        image: nginx:alpine
+      - name: playground
+        image: wil42/playground:v1
         ports:
-        - containerPort: 80
-        volumeMounts:
-        - name: html
-          mountPath: /usr/share/nginx/html
-      volumes:
-      - name: html
-        configMap:
-          name: sample-app-html
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: sample-app-html
-  namespace: dev
-data:
-  index.html: |
-    <!DOCTYPE html>
-    <html>
-    <head><title>Sample App - IoT Project</title></head>
-    <body>
-      <h1>Welcome to Sample App</h1>
-      <p>This is a sample application in the dev namespace.</p>
-      <p>Version: v1</p>
-    </body>
-    </html>
+        - containerPort: 8888
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "50m"
+          limits:
+            memory: "128Mi"
+            cpu: "100m"
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: sample-app-service
+  name: playground
   namespace: dev
 spec:
   selector:
-    app: sample-app
+    app: playground
+  type: LoadBalancer
   ports:
-  - port: 80
-    targetPort: 80
+  - name: http
+    port: 8888
+    targetPort: 8888
+    protocol: TCP
 EOF
 
     # Wait for deployment
-    kubectl wait --for=condition=available --timeout=300s deployment/sample-app -n dev
+    kubectl wait --for=condition=available --timeout=300s deployment/playground -n dev
     
     log_success "Sample application deployed"
 }
@@ -247,19 +261,25 @@ EOF
 setup_argocd_application() {
     log_step "Setting up ArgoCD application..."
     
-    # Create ArgoCD application
-    cat <<EOF | kubectl apply -f -
+    # Create ArgoCD application (using the existing configuration from p3/confs)
+    if [[ -f "p3/confs/argocd-app.yaml" ]]; then
+        log_info "Using existing ArgoCD application configuration..."
+        kubectl apply -f p3/confs/argocd-app.yaml
+    else
+        log_info "Creating ArgoCD application configuration..."
+        # Create ArgoCD application with group member login in repository name
+        cat <<EOF | kubectl apply -f -
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: iot-app
+  name: agi-playground
   namespace: argocd
 spec:
   project: default
   source:
-    repoURL: https://github.com/your-username/agi-iot-config
+    repoURL: https://github.com/oelbourki/oelbourki-iot-config
     targetRevision: HEAD
-    path: k8s
+    path: ./k8s
   destination:
     server: https://kubernetes.default.svc
     namespace: dev
@@ -270,6 +290,7 @@ spec:
     syncOptions:
     - CreateNamespace=true
 EOF
+    fi
 
     log_success "ArgoCD application configured"
 }
@@ -282,12 +303,34 @@ test_argocd() {
     if [[ -f "/tmp/argocd-credentials" ]]; then
         source /tmp/argocd-credentials
         
-        # Test login
+        # Wait a bit more for ArgoCD to be fully ready
+        log_info "Waiting for ArgoCD to be fully ready..."
+        sleep 30
+        
+        # Test login using port-forward (9090:80)
         log_info "Testing ArgoCD login..."
-        if argocd login $ARGOCD_URL --username $ARGOCD_USERNAME --password $ARGOCD_PASSWORD --insecure; then
-            log_success "ArgoCD login successful"
+        log_info "Setting up port-forward for ArgoCD on port 9090..."
+        kubectl port-forward svc/argocd-server -n argocd 9090:80 --address=0.0.0.0 &
+        PORT_FORWARD_PID=$!
+        sleep 10
+        
+        if argocd login localhost:9090 --username $ARGOCD_USERNAME --password $ARGOCD_PASSWORD --insecure --grpc-web; then
+            log_success "ArgoCD login successful via port-forward"
         else
-            log_warning "ArgoCD login failed"
+            log_warning "ArgoCD login failed - trying NodePort approach"
+            kill $PORT_FORWARD_PID 2>/dev/null || true
+            
+            # Try NodePort as fallback
+            ARGOCD_NODEPORT=$(kubectl get svc argocd-server -n argocd -o jsonpath='{.spec.ports[0].nodePort}')
+            if [[ -n "$ARGOCD_NODEPORT" ]]; then
+                if argocd login localhost:$ARGOCD_NODEPORT --username $ARGOCD_USERNAME --password $ARGOCD_PASSWORD --insecure --grpc-web; then
+                    log_success "ArgoCD login successful via NodePort"
+                else
+                    log_warning "ArgoCD login failed on both port-forward and NodePort"
+                fi
+            else
+                log_warning "ArgoCD NodePort not available"
+            fi
         fi
         
         # List applications
@@ -368,14 +411,19 @@ main() {
     echo "✅ K3d cluster created with port mappings"
     echo "✅ ArgoCD installed and configured"
     echo "✅ Namespaces created (argocd, dev)"
-    echo "✅ Sample application deployed"
-    echo "✅ ArgoCD application configured"
+    echo "✅ Wil's playground application deployed (v1)"
+    echo "✅ ArgoCD application configured with GitHub repository"
     echo ""
-    echo "${BLUE}📚 Next steps:${NC}"
-    echo "• Access ArgoCD: Check the URL and credentials above"
+    echo "${BLUE}📚 Access Information:${NC}"
+    echo "• ArgoCD UI: http://localhost:9090 (port-forward)"
+    echo "• Application: http://localhost:8888"
     echo "• Check pods: kubectl get pods -n dev"
     echo "• Check namespaces: kubectl get ns"
+    echo ""
+    echo "${BLUE}📚 Next steps:${NC}"
     echo "• Run evaluation: ./evaluate_p3.sh"
+    echo "• Test version switching: Update GitHub repository (v1 -> v2)"
+    echo "• Watch ArgoCD automatically sync changes"
     echo ""
     echo "${GREEN}🚀 Part 3 is ready for evaluation!${NC}"
 }

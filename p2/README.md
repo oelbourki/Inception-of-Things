@@ -1,110 +1,160 @@
-# Part 2: K3s + Three Applications + Ingress
+# Part 2 - Three Applications with K3s
 
-This part deploys **three web applications** behind an **Ingress controller** with **host-based routing** and demonstrates **replica management**.
+This part of the Inception-of-Things project demonstrates how to deploy three web applications using K3s with host-based routing.
 
-## 🚀 Quick Start
+## Overview
 
+Part 2 sets up:
+- A single VM (agiS) with K3s server
+- Three web applications (app1, app2, app3)
+- Ingress controller for host-based routing
+- app2 has 3 replicas as required
+
+## Host-based Routing
+
+The applications are accessible via different host headers:
+- `app1.com` → App 1 (1 replica)
+- `app2.com` → App 2 (3 replicas)
+- `app3.com` → App 3 (1 replica)
+- Default (no host header) → App 3
+
+## Project Structure
+
+```
+p2/
+├── Vagrantfile                    # VM configuration
+├── README.md                      # This documentation
+├── scripts/                       # Provisioning scripts
+│   ├── install_common.sh         # Common tools installation
+│   ├── fix_network.sh            # Network configuration
+│   ├── install_k3s.sh            # K3s installation
+│   ├── deploy_applications.sh    # Applications deployment
+│   └── setup_ingress.sh          # Ingress configuration
+└── k8s/                          # Kubernetes manifests
+    ├── deployments/              # Application deployments
+    │   ├── app1.yaml
+    │   ├── app2.yaml
+    │   └── app3.yaml
+    ├── services/                 # Application services
+    │   ├── app1-service.yaml
+    │   ├── app2-service.yaml
+    │   └── app3-service.yaml
+    ├── configmaps/               # HTML content
+    │   ├── app1-html.yaml
+    │   ├── app2-html.yaml
+    │   └── app3-html.yaml
+    └── ingress/                  # Ingress configuration
+        └── iot-apps-ingress.yaml
+```
+
+## Usage
+
+### 1. Setup and Run Part 2
 ```bash
-# Navigate to p2 directory
+# From the project root
+./scripts/run_p2.sh
+```
+
+This will:
+- Create and start the agiS VM
+- Install K3s server
+- Deploy the three applications
+- Configure Ingress for host-based routing
+- Test the applications
+
+### 2. Evaluate Part 2
+```bash
+# From the project root
+./scripts/evaluate_p2.sh
+```
+
+This will test all requirements from the correction:
+- Vagrantfile configuration
+- VM setup and connectivity
+- K3s cluster functionality
+- Application deployment
+- Host-based routing
+
+### 3. Manual Testing
+
+SSH into the VM:
+```bash
 cd p2
-
-# Start the VM
-vagrant up
-
-# SSH into the VM
-vagrant ssh yourloginS
-
-# Check application status
-kubectl get all -n iot-apps
-kubectl get ingress -n iot-apps
-
-# Test applications
-curl -H "Host: app1.com" http://192.168.56.110
-curl -H "Host: app2.com" http://192.168.56.110
-curl http://192.168.56.110  # Should hit default (app3)
+vagrant ssh agiS
 ```
 
-## 🔧 Configuration
-
-### Machine Configuration
-- **Single VM**: `yourloginS` with IP `192.168.56.110`
-- **K3s**: Server mode with Ingress controller (Traefik)
-
-### Applications
-- **App1**: Host `app1.com` → Single replica
-- **App2**: Host `app2.com` → **3 replicas (required)**
-- **App3**: Default → Single replica
-
-## 📋 Requirements Met
-
-- [x] Single VM with K3s server mode
-- [x] Three web applications deployed
-- [x] App2 has exactly 3 replicas
-- [x] Ingress routing based on HOST header
-- [x] Default routing to app3
-- [x] All applications accessible via IP 192.168.56.110
-
-## 🧪 Testing
-
-### Verify Applications
+Check cluster status:
 ```bash
-# Check all resources
-kubectl get all -n iot-apps
-
-# Verify app2 has 3 replicas
-kubectl get deployment app2 -n iot-apps
-kubectl get pods -l app=app2 -n iot-apps
-```
-
-### Test Ingress Routing
-```bash
-# Test app1
-curl -H "Host: app1.com" http://192.168.56.110
-# Expected: {"app":"app1","message":"Hello from Application 1"}
-
-# Test app2
-curl -H "Host: app2.com" http://192.168.56.110
-# Expected: {"app":"app2","message":"Hello from Application 2","replicas":"3"}
-
-# Test default (app3)
-curl http://192.168.56.110
-# Expected: {"app":"app3","message":"Default Application"}
-```
-
-### Verify System Status
-```bash
-# Check K3s system pods
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+kubectl get nodes -o wide
 kubectl get all -n kube-system
-
-# Check Ingress controller
-kubectl get pods -n kube-system | grep traefik
+kubectl get all -n iot-apps
 ```
 
-## 🆘 Troubleshooting
+Test applications:
+```bash
+# Get Traefik IP
+TRAEFIK_IP=$(kubectl get svc -n kube-system traefik -o jsonpath='{.spec.clusterIP}')
 
-### Ingress Not Working
-1. Check Traefik is running: `kubectl get pods -n kube-system | grep traefik`
-2. Verify IngressClass: `kubectl get ingressclass`
-3. Check Ingress status: `kubectl describe ingress -n iot-apps`
+# Test app1.com
+curl -H "Host: app1.com" http://$TRAEFIK_IP
 
-### Applications Not Responding
-1. Check pod status: `kubectl get pods -n iot-apps`
-2. Check service endpoints: `kubectl get endpoints -n iot-apps`
-3. Check pod logs: `kubectl logs <pod-name> -n iot-apps`
+# Test app2.com
+curl -H "Host: app2.com" http://$TRAEFIK_IP
 
-## 📁 Files
+# Test app3.com
+curl -H "Host: app3.com" http://$TRAEFIK_IP
 
-- `Vagrantfile` - Single VM configuration
-- `scripts/deploy_applications.sh` - Application deployment automation
-- `k8s/deployments/app1.yaml` - App1 deployment and service
-- `k8s/deployments/app2.yaml` - App2 deployment (3 replicas) and service
-- `k8s/deployments/app3.yaml` - App3 deployment and service
-- `k8s/ingress/ingress.yaml` - Ingress configuration for host-based routing
+# Test default routing
+curl http://$TRAEFIK_IP
+```
 
-## 🔍 Key Features
+## Requirements Met
 
-- **Host-based routing**: Different applications respond to different HOST headers
-- **Replica management**: App2 demonstrates scaling with 3 replicas
-- **Default routing**: Any unmatched host goes to app3
-- **Lightweight images**: Uses `hashicorp/http-echo` for simple responses
-- **Resource limits**: Proper CPU and memory constraints
+### Configuration
+- ✅ Vagrantfile present in p2 folder
+- ✅ Single VM (agiS) with correct naming
+- ✅ Latest stable Ubuntu distribution (jammy64)
+- ✅ eth1 interface with IP 192.168.56.110
+- ✅ VM name includes login + S (agiS)
+
+### Usage
+- ✅ SSH access to VM
+- ✅ eth1 interface with correct IP
+- ✅ Correct hostname (agiS)
+- ✅ K3s server running
+- ✅ Cluster with 1 node
+- ✅ 3 applications deployed
+- ✅ app2 has 3 replicas
+- ✅ Ingress configured for host-based routing
+- ✅ All applications accessible via correct host headers
+
+## Architecture
+
+```
+Client Request
+     ↓
+Traefik Ingress Controller
+     ↓
+Host-based Routing:
+- app1.com → app1-service → app1 pods (1 replica)
+- app2.com → app2-service → app2 pods (3 replicas)
+- app3.com → app3-service → app3 pods (1 replica)
+- default → app3-service → app3 pods (1 replica)
+```
+
+## Provisioning Scripts
+
+- **`install_common.sh`**: Installs basic tools and updates system
+- **`fix_network.sh`**: Configures eth1 interface with static IP
+- **`install_k3s.sh`**: Installs and configures K3s server
+- **`deploy_applications.sh`**: Deploys the three applications
+- **`setup_ingress.sh`**: Installs Traefik and configures Ingress
+
+## Kubernetes Manifests
+
+All Kubernetes resources are organized in separate YAML files for better maintainability:
+- Deployments define the application pods
+- Services expose the applications internally
+- ConfigMaps contain the HTML content
+- Ingress defines the host-based routing rules

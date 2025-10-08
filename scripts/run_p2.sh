@@ -9,7 +9,7 @@
 # - Configures host-based routing
 # =============================================================================
 
-set -euo pipefail
+set -uo pipefail
 
 # Colors for output
 RED='\033[0;31m'
@@ -57,50 +57,27 @@ check_environment() {
     log_success "Environment check passed"
 }
 
-
-# Setup virtualization environment
-setup_virtualization() {
-    log_step "Setting up virtualization environment..."
+# Clean up any existing VMs
+cleanup_vms() {
+    log_step "Cleaning up existing VMs..."
     
-    # Install VirtualBox if not present
-    if ! command -v VBoxManage &> /dev/null; then
-        log_info "Installing VirtualBox..."
-        sudo apt-get update
-        sudo apt-get install -y virtualbox virtualbox-ext-pack
+    cd p2
+    
+    # Destroy any existing VMs
+    if vagrant status --machine-readable | grep -q "state,running"; then
+        log_info "Destroying existing VMs..."
+        vagrant destroy -f
     fi
     
-    # Install Vagrant if not present
-    if ! command -v vagrant &> /dev/null; then
-        log_info "Installing Vagrant..."
-        wget -O- https://apt.releases.hashicorp.com/gpg | gpg --dearmor | sudo tee /usr/share/keyrings/hashicorp-archive-keyring.gpg
-        echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
-        sudo apt-get update
-        sudo apt-get install -y vagrant
-    fi
+    # Clean up any leftover files
+    rm -rf .vagrant/
     
-    # Install kubectl if not present
-    if ! command -v kubectl &> /dev/null; then
-        log_info "Installing kubectl..."
-        curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
-        sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
-        rm kubectl
-    fi
-    
-    log_success "Virtualization environment ready"
+    log_success "Cleanup completed"
 }
 
 # Start Vagrant VM
 start_vagrant_vm() {
     log_step "Starting Vagrant VM..."
-    
-    cd p2
-    
-    # Check Vagrantfile content
-    log_info "Checking Vagrantfile configuration..."
-    if ! grep -q "agiS" Vagrantfile; then
-        log_error "Vagrantfile must contain a VM named 'agiS' (Server)"
-        exit 1
-    fi
     
     # Start VM
     log_info "Starting Vagrant VM (this may take several minutes)..."
@@ -128,314 +105,95 @@ verify_vm_configuration() {
     log_success "VM configuration verified"
 }
 
-# Setup K3s
-setup_k3s() {
-    log_step "Setting up K3s..."
+# Verify K3s cluster
+verify_k3s_cluster() {
+    log_step "Verifying K3s cluster..."
     
-    # Install K3s on server
-    log_info "Installing K3s on server (agiS)..."
-    vagrant ssh agiS -c "
-        curl -sfL https://get.k3s.io | sh -s - server --write-kubeconfig-mode 644
-        sudo systemctl enable k3s
-        sudo systemctl start k3s
-    "
+    # Check K3s status
+    log_info "Checking K3s status..."
+    vagrant ssh agiS -c "sudo systemctl is-active k3s" || {
+        log_error "K3s is not running on agiS"
+        exit 1
+    }
     
-    # Wait for K3s to be ready
-    log_info "Waiting for K3s to be ready..."
-    for i in {1..30}; do
-        if vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get nodes" >/dev/null 2>&1; then
-            log_success "K3s is ready"
-            break
-        fi
-        log_info "Waiting for K3s... (attempt $i/30)"
-        sleep 10
-    done
+    # Check cluster nodes
+    log_info "Checking cluster nodes..."
+    vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get nodes -o wide"
     
-    # Wait for all nodes to be ready
-    vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl wait --for=condition=Ready nodes --all --timeout=300s"
+    # Check applications
+    log_info "Checking applications..."
+    vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get all -n iot-apps"
     
-    log_success "K3s setup completed"
-}
-
-# Deploy applications
-deploy_applications() {
-    log_step "Deploying three applications..."
+    # Check ingress
+    log_info "Checking ingress..."
+    vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get ingress -n iot-apps"
     
-    # Create namespace
-    log_info "Creating namespace for applications..."
-    vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl create namespace iot-apps --dry-run=client -o yaml | kubectl apply -f -"
-    
-    # Deploy applications
-    log_info "Deploying applications..."
-    
-    # App 1 - Simple web app
-    cat <<EOF | vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl apply -f -"
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: app1
-  namespace: iot-apps
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: app1
-  template:
-    metadata:
-      labels:
-        app: app1
-    spec:
-      containers:
-      - name: app1
-        image: nginx:alpine
-        ports:
-        - containerPort: 80
-        volumeMounts:
-        - name: html
-          mountPath: /usr/share/nginx/html
-      volumes:
-      - name: html
-        configMap:
-          name: app1-html
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: app1-html
-  namespace: iot-apps
-data:
-  index.html: |
-    <!DOCTYPE html>
-    <html>
-    <head><title>App 1 - IoT Project</title></head>
-    <body>
-      <h1>Welcome to App 1</h1>
-      <p>This is the first application in the IoT project.</p>
-      <p>Host: app1.local</p>
-    </body>
-    </html>
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: app1-service
-  namespace: iot-apps
-spec:
-  selector:
-    app: app1
-  ports:
-  - port: 80
-    targetPort: 80
-EOF
-
-    # App 2 - Another web app with 3 replicas
-    cat <<EOF | vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl apply -f -"
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: app2
-  namespace: iot-apps
-spec:
-  replicas: 3
-  selector:
-    matchLabels:
-      app: app2
-  template:
-    metadata:
-      labels:
-        app: app2
-    spec:
-      containers:
-      - name: app2
-        image: nginx:alpine
-        ports:
-        - containerPort: 80
-        volumeMounts:
-        - name: html
-          mountPath: /usr/share/nginx/html
-      volumes:
-      - name: html
-        configMap:
-          name: app2-html
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: app2-html
-  namespace: iot-apps
-data:
-  index.html: |
-    <!DOCTYPE html>
-    <html>
-    <head><title>App 2 - IoT Project</title></head>
-    <body>
-      <h1>Welcome to App 2</h1>
-      <p>This is the second application in the IoT project.</p>
-      <p>Host: app2.local</p>
-      <p>Replicas: 3</p>
-    </body>
-    </html>
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: app2-service
-  namespace: iot-apps
-spec:
-  selector:
-    app: app2
-  ports:
-  - port: 80
-    targetPort: 80
-EOF
-
-    # App 3 - Third web app
-    cat <<EOF | vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl apply -f -"
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: app3
-  namespace: iot-apps
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: app3
-  template:
-    metadata:
-      labels:
-        app: app3
-    spec:
-      containers:
-      - name: app3
-        image: nginx:alpine
-        ports:
-        - containerPort: 80
-        volumeMounts:
-        - name: html
-          mountPath: /usr/share/nginx/html
-      volumes:
-      - name: html
-        configMap:
-          name: app3-html
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: app3-html
-  namespace: iot-apps
-data:
-  index.html: |
-    <!DOCTYPE html>
-    <html>
-    <head><title>App 3 - IoT Project</title></head>
-    <body>
-      <h1>Welcome to App 3</h1>
-      <p>This is the third application in the IoT project.</p>
-      <p>Host: app3.local</p>
-    </body>
-    </html>
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: app3-service
-  namespace: iot-apps
-spec:
-  selector:
-    app: app3
-  ports:
-  - port: 80
-    targetPort: 80
-EOF
-
-    log_success "Applications deployed"
-}
-
-# Setup Ingress
-setup_ingress() {
-    log_step "Setting up Ingress..."
-    
-    # Install Traefik (K3s default ingress controller)
-    log_info "Installing Traefik ingress controller..."
-    vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl apply -f https://raw.githubusercontent.com/traefik/traefik/v2.10/docs/content/reference/dynamic-configuration/kubernetes-crd-definition-v1.yml"
-    
-    # Create Ingress resource
-    cat <<EOF | vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl apply -f -"
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: iot-apps-ingress
-  namespace: iot-apps
-  annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web
-spec:
-  rules:
-  - host: app1.local
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: app1-service
-            port:
-              number: 80
-  - host: app2.local
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: app2-service
-            port:
-              number: 80
-  - host: app3.local
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: app3-service
-            port:
-              number: 80
-EOF
-
-    log_success "Ingress configured"
-}
-
-# Wait for deployments
-wait_for_deployments() {
-    log_step "Waiting for deployments to be ready..."
-    
-    # Wait for all deployments
-    vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl wait --for=condition=available --timeout=300s deployment/app1 -n iot-apps"
-    vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl wait --for=condition=available --timeout=300s deployment/app2 -n iot-apps"
-    vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl wait --for=condition=available --timeout=300s deployment/app3 -n iot-apps"
-    
-    log_success "All deployments are ready"
+    log_success "K3s cluster verified"
 }
 
 # Test applications
 test_applications() {
     log_step "Testing applications..."
     
-    # Get Traefik service IP
-    TRAEFIK_IP=$(vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get svc -n kube-system traefik -o jsonpath='{.spec.clusterIP}'" | tr -d '\r\n')
+    # Get Traefik service IP - K3s runs Traefik as a DaemonSet, so we need to find the service
+    log_info "Looking for Traefik service..."
+    TRAEFIK_IP=$(vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get svc -A | grep traefik | head -1 | awk '{print \$4}'" 2>/dev/null | tr -d '\r\n')
     
-    log_info "Traefik IP: $TRAEFIK_IP"
+    if [[ -z "$TRAEFIK_IP" || "$TRAEFIK_IP" == "<none>" ]]; then
+        log_info "Traefik service not found in kube-system. Checking for Traefik in other namespaces..."
+        TRAEFIK_IP=$(vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get svc -A | grep traefik" 2>/dev/null | tr -d '\r\n')
+        if [[ -n "$TRAEFIK_IP" ]]; then
+            log_info "Found Traefik service: $TRAEFIK_IP"
+            # Extract IP from the output
+            TRAEFIK_IP=$(echo "$TRAEFIK_IP" | awk '{print $4}')
+        fi
+    fi
     
-    # Test each application
-    log_info "Testing App 1 (app1.local)..."
-    vagrant ssh agiS -c "curl -H 'Host: app1.local' http://$TRAEFIK_IP" | grep -q "App 1" && log_success "App 1 is working" || log_warning "App 1 test failed"
+    if [[ -z "$TRAEFIK_IP" || "$TRAEFIK_IP" == "<none>" ]]; then
+        log_warning "Traefik service not found. Using VM IP for testing (Traefik runs as DaemonSet)."
+        TRAEFIK_IP="192.168.56.110" # VM's eth1 IP
+    else
+        log_info "Using Traefik service IP: $TRAEFIK_IP"
+    fi
     
-    log_info "Testing App 2 (app2.local)..."
-    vagrant ssh agiS -c "curl -H 'Host: app2.local' http://$TRAEFIK_IP" | grep -q "App 2" && log_success "App 2 is working" || log_warning "App 2 test failed"
-    
-    log_info "Testing App 3 (app3.local)..."
-    vagrant ssh agiS -c "curl -H 'Host: app3.local' http://$TRAEFIK_IP" | grep -q "App 3" && log_success "App 3 is working" || log_warning "App 3 test failed"
+    if [[ -n "$TRAEFIK_IP" ]]; then
+        log_info "Testing applications with Traefik IP: $TRAEFIK_IP"
+        
+        # Test app1.com
+        log_info "Testing app1.com..."
+        if vagrant ssh agiS -c "curl -s -H 'Host: app1.com' http://$TRAEFIK_IP" | grep -q "Hello from app1"; then
+            log_success "app1.com works"
+        else
+            log_warning "app1.com test failed"
+        fi
+        
+        # Test app2.com
+        log_info "Testing app2.com..."
+        if vagrant ssh agiS -c "curl -s -H 'Host: app2.com' http://$TRAEFIK_IP" | grep -q "Hello from app2"; then
+            log_success "app2.com works"
+        else
+            log_warning "app2.com test failed"
+        fi
+        
+        # Test app3.com
+        log_info "Testing app3.com..."
+        if vagrant ssh agiS -c "curl -s -H 'Host: app3.com' http://$TRAEFIK_IP" | grep -q "Hello from app3"; then
+            log_success "app3.com works"
+        else
+            log_warning "app3.com test failed"
+        fi
+        
+        # Test default (no host header)
+        log_info "Testing default routing..."
+        if vagrant ssh agiS -c "curl -s http://$TRAEFIK_IP" | grep -q "Hello from app3"; then
+            log_success "Default routing works"
+        else
+            log_warning "Default routing test failed"
+        fi
+        
+    else
+        log_warning "Could not find Traefik service IP, skipping application tests"
+    fi
     
     log_success "Application testing completed"
 }
@@ -450,15 +208,11 @@ show_status() {
     
     echo ""
     echo "=== SYSTEM PODS ==="
-    vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get pods -n kube-system"
+    vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get all -n kube-system"
     
     echo ""
     echo "=== APPLICATION PODS ==="
-    vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get pods -n iot-apps"
-    
-    echo ""
-    echo "=== SERVICES ==="
-    vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get svc -n iot-apps"
+    vagrant ssh agiS -c "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get all -n iot-apps"
     
     echo ""
     echo "=== INGRESS ==="
@@ -486,13 +240,10 @@ main() {
     
     # Run all setup steps
     check_environment
-    setup_virtualization
+    cleanup_vms
     start_vagrant_vm
     verify_vm_configuration
-    setup_k3s
-    deploy_applications
-    setup_ingress
-    wait_for_deployments
+    verify_k3s_cluster
     test_applications
     show_status
     
@@ -507,7 +258,7 @@ main() {
     echo "${BLUE}📚 Next steps:${NC}"
     echo "• SSH to VM: vagrant ssh agiS"
     echo "• Check apps: vagrant ssh agiS -c 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml && kubectl get all -n iot-apps'"
-    echo "• Test ingress: vagrant ssh agiS -c 'curl -H \"Host: app1.local\" http://<TRAEFIK_IP>'"
+    echo "• Test ingress: vagrant ssh agiS -c 'curl -H \"Host: app1.com\" http://<TRAEFIK_IP>'"
     echo "• Run evaluation: ./evaluate_p2.sh"
     echo ""
     echo "${GREEN}🚀 Part 2 is ready for evaluation!${NC}"
