@@ -1,110 +1,78 @@
-# Part 2: K3s + Three Applications + Ingress
+# 42 IOT - Project 2
 
-This part deploys **three web applications** behind an **Ingress controller** with **host-based routing** and demonstrates **replica management**.
+A Kubernetes application deployment project featuring multiple web applications with ingress routing using K3s.
 
-## 🚀 Quick Start
+## Quick Start
 
 ```bash
-# Navigate to p2 directory
-cd p2
+# Start the cluster and deploy applications
+make up
 
-# Start the VM
-vagrant up
-
-# SSH into the VM
-vagrant ssh yourloginS
+# Access server node
+make ssh-server
 
 # Check application status
-kubectl get all -n iot-apps
-kubectl get ingress -n iot-apps
+make status
 
-# Test applications
-curl -H "Host: app1.com" http://192.168.56.110
-curl -H "Host: app2.com" http://192.168.56.110
-curl http://192.168.56.110  # Should hit default (app3)
+# Stop the cluster
+make down
 ```
 
-## 🔧 Configuration
+## Project Structure
 
-### Machine Configuration
-- **Single VM**: `yourloginS` with IP `192.168.56.110`
-- **K3s**: Server mode with Ingress controller (Traefik)
-
-### Applications
-- **App1**: Host `app1.com` → Single replica
-- **App2**: Host `app2.com` → **3 replicas (required)**
-- **App3**: Default → Single replica
-
-## 📋 Requirements Met
-
-- [x] Single VM with K3s server mode
-- [x] Three web applications deployed
-- [x] App2 has exactly 3 replicas
-- [x] Ingress routing based on HOST header
-- [x] Default routing to app3
-- [x] All applications accessible via IP 192.168.56.110
-
-## 🧪 Testing
-
-### Verify Applications
-```bash
-# Check all resources
-kubectl get all -n iot-apps
-
-# Verify app2 has 3 replicas
-kubectl get deployment app2 -n iot-apps
-kubectl get pods -l app=app2 -n iot-apps
+```
+p2/
+├── README.md           # This file
+├── Makefile           # Build automation
+├── Vagrantfile        # VM configuration
+├── .env               # Environment variables
+├── .gitignore         # Git ignore rules
+├── scripts/           # Provisioning scripts
+│   └── server.sh      # Server setup with app deployment
+├── manifests/         # Kubernetes manifests
+│   ├── apps/          # Application deployments
+│   │   ├── app1/      # First web application
+│   │   ├── app2/      # Second web application
+│   │   └── app3/      # Third web application
+│   └── ingress.yaml   # Ingress configuration
+└── shared/            # Shared resources
+    └── token          # K3s cluster token
 ```
 
-### Test Ingress Routing
-```bash
-# Test app1
-curl -H "Host: app1.com" http://192.168.56.110
-# Expected: {"app":"app1","message":"Hello from Application 1"}
+## Applications
 
-# Test app2
-curl -H "Host: app2.com" http://192.168.56.110
-# Expected: {"app":"app2","message":"Hello from Application 2","replicas":"3"}
+This project deploys 3 web applications:
 
-# Test default (app3)
-curl http://192.168.56.110
-# Expected: {"app":"app3","message":"Default Application"}
-```
+- **App1** (app1.com) - "You are in app one, congratulations!"
+- **App2** (app2.com) - Second application
+- **App3** (app3.com) - Third application (also serves as default)
 
-### Verify System Status
-```bash
-# Check K3s system pods
-kubectl get all -n kube-system
+## Requirements
 
-# Check Ingress controller
-kubectl get pods -n kube-system | grep traefik
-```
+- Vagrant
+- VirtualBox
+- 4GB+ RAM available for VMs
 
-## 🆘 Troubleshooting
+## Configuration
 
-### Ingress Not Working
-1. Check Traefik is running: `kubectl get pods -n kube-system | grep traefik`
-2. Verify IngressClass: `kubectl get ingressclass`
-3. Check Ingress status: `kubectl describe ingress -n iot-apps`
+Edit `.env` file to customize:
+- Username
+- Network settings
+- VM resources
 
-### Applications Not Responding
-1. Check pod status: `kubectl get pods -n iot-apps`
-2. Check service endpoints: `kubectl get endpoints -n iot-apps`
-3. Check pod logs: `kubectl logs <pod-name> -n iot-apps`
+## Commands
 
-## 📁 Files
+- `make help` - Show all available commands
+- `make up` - Start cluster and deploy applications
+- `make down` - Stop the cluster
+- `make clean` - Clean up resources
+- `make ssh-server` - SSH to server node
+- `make status` - Check application status
+- `make logs` - View application logs
 
-- `Vagrantfile` - Single VM configuration
-- `scripts/deploy_applications.sh` - Application deployment automation
-- `k8s/deployments/app1.yaml` - App1 deployment and service
-- `k8s/deployments/app2.yaml` - App2 deployment (3 replicas) and service
-- `k8s/deployments/app3.yaml` - App3 deployment and service
-- `k8s/ingress/ingress.yaml` - Ingress configuration for host-based routing
+## Accessing Applications
 
-## 🔍 Key Features
-
-- **Host-based routing**: Different applications respond to different HOST headers
-- **Replica management**: App2 demonstrates scaling with 3 replicas
-- **Default routing**: Any unmatched host goes to app3
-- **Lightweight images**: Uses `hashicorp/http-echo` for simple responses
-- **Resource limits**: Proper CPU and memory constraints
+After deployment, you can access the applications at:
+- http://app1.com (or via server IP)
+- http://app2.com (or via server IP)  
+- http://app3.com (or via server IP)

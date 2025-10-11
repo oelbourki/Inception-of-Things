@@ -1,147 +1,95 @@
-# Part 3: K3d and Argo CD
+# 42 IOT - Project 3
 
-This part implements a complete Kubernetes infrastructure using K3d and Argo CD for continuous deployment.
-
-## Overview
-
-Part 3 sets up a local Kubernetes cluster using K3d and implements GitOps practices with Argo CD. The infrastructure automatically deploys applications from a GitHub repository and supports version switching.
-
-## Architecture
-
-```
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   GitHub Repo   │    │    Argo CD      │    │   K3d Cluster   │
-│   (agi-iot-    │───▶│   (Controller)  │───▶│   (Local K8s)   │
-│    config)      │    │                 │    │                 │
-└─────────────────┘    └─────────────────┘    └─────────────────┘
-                                │                       │
-                                ▼                       ▼
-                       ┌─────────────────┐    ┌─────────────────┐
-                       │   Dev Namespace │    │  Traefik Ingress│
-                       │   (Application) │    │   (Port 8888)   │
-                       └─────────────────┘    └─────────────────┘
-```
-
-## Prerequisites
-
-- Docker running on your system
-- Internet connection for downloading images and tools
-- At least 4GB RAM available for the cluster
+A GitOps project using ArgoCD for continuous deployment with K3D (lightweight Kubernetes) cluster.
 
 ## Quick Start
 
-### Option 1: Complete Automated Setup
 ```bash
-# Make scripts executable
-chmod +x scripts/*.sh
+# Setup and start the GitOps environment
+make up
 
-# Run the complete setup
-./scripts/main_setup.sh
+# Check cluster status
+make status
+
+# Access ArgoCD UI
+make argocd-info
+
+# Stop and clean up
+make down
 ```
 
-### Option 2: Step-by-Step Setup
-```bash
-# 1. Install tools (Docker, K3d, kubectl, Argo CD CLI)
-./scripts/install_k3d_and_tools.sh
+## Project Structure
 
-# 2. Create K3d cluster
-./scripts/create_k3d_cluster.sh
-
-# 3. Setup Argo CD
-./scripts/setup_argocd.sh
+```
+p3/
+├── README.md           # This file
+├── Makefile           # Build automation
+├── .env               # Environment variables
+├── .gitignore         # Git ignore rules
+├── scripts/           # Setup and deployment scripts
+│   ├── prerequisites.sh  # Install dependencies
+│   ├── k3d.sh           # K3D cluster setup
+│   ├── argocd.sh        # ArgoCD installation
+│   └── dev.sh           # Development app deployment
+├── manifests/         # Kubernetes manifests
+│   ├── argocd/        # ArgoCD configuration
+│   │   ├── namespace.yaml
+│   │   ├── resource.yaml
+│   │   └── ingress.yaml
+│   └── dev/           # Development app configuration
+│       ├── namespace.yaml
+│       ├── app.yaml
+│       └── ingress.yaml
+└── shared/            # Shared resources
+    └── kubeconfig     # K3D kubeconfig
 ```
 
-## What Gets Created
+## What This Project Does
 
-### K3d Cluster
-- **Name**: `iot-cluster`
-- **Nodes**: 1 server + 2 agents
-- **Port Mappings**:
-  - `8080:80` - Argo CD UI
-  - `8888:8888` - Your application
+This project sets up a complete GitOps environment:
 
-### Namespaces
-- **argocd**: Argo CD system components
-- **dev**: Your application deployment
+1. **K3D Cluster** - Lightweight Kubernetes cluster
+2. **ArgoCD** - GitOps continuous deployment tool
+3. **Development App** - Sample application deployed via GitOps
+4. **Ingress** - Access to ArgoCD UI and applications
 
-### Services
-- **Traefik**: Ingress controller for routing
-- **Argo CD**: GitOps controller
-- **Your App**: Playground application (accessible at localhost:8888)
+## Requirements
 
-## Configuration Files
+- Docker
+- kubectl
+- k3d
+- curl
+- Linux or macOS
 
-- `confs/argocd-app.yaml`: Argo CD application configuration
-- `confs/deployment.yaml`: Kubernetes deployment for your app
+## Configuration
 
-## Access Points
+Edit `.env` file to customize:
+- Username
+- Cluster name
+- Port mappings
+- Resource limits
 
-- **Argo CD UI**: http://localhost:8080
-  - Username: `admin`
-  - Password: Generated during setup (saved to `/tmp/argocd-password.txt`)
-- **Your Application**: http://localhost:8888
+## Commands
 
-## Testing Version Switching
+- `make help` - Show all available commands
+- `make up` - Setup and start GitOps environment
+- `make down` - Stop and clean up
+- `make status` - Check cluster and application status
+- `make argocd-info` - Show ArgoCD access information
+- `make logs` - View application logs
+- `make clean` - Clean up resources
+- `make fclean` - Full cleanup including cluster deletion
 
-1. **Access Argo CD**: http://localhost:8080
-2. **Login**: admin / (password from setup)
-3. **Find your app**: Look for `agi-playground` in Applications tab
-4. **Update GitHub**: Change `v1` to `v2` in your repository's `deployment.yaml`
-5. **Watch sync**: Argo CD will automatically detect and apply changes
-6. **Verify**: Check http://localhost:8888 for the new version
+## Accessing ArgoCD
 
-## Troubleshooting
+After deployment:
+- **ArgoCD UI**: http://localhost/argocd
+- **Login**: admin
+- **Password**: Retrieved via `make argocd-info`
 
-### Common Issues
+## GitOps Workflow
 
-**Cluster not starting:**
-```bash
-# Check Docker status
-docker info
-
-# Check available resources
-free -h
-df -h
-```
-
-**Argo CD not accessible:**
-```bash
-# Check Argo CD pods
-kubectl get pods -n argocd
-
-# Check port forwarding
-netstat -tlnp | grep 8080
-```
-
-**Application not syncing:**
-```bash
-# Check Argo CD application status
-kubectl get applications -n argocd
-
-# Check application logs
-kubectl logs -n argocd deployment/argocd-server
-```
-
-### Reset Everything
-```bash
-# Delete cluster
-k3d cluster delete iot-cluster
-
-# Start fresh
-./scripts/main_setup.sh
-```
-
-## Next Steps
-
-- **Bonus**: Implement GitLab integration (see `../bonus/` folder)
-- **Production**: Consider using external Kubernetes clusters
-- **Security**: Implement RBAC and network policies
-- **Monitoring**: Add Prometheus and Grafana
-
-## Support
-
-If you encounter issues:
-1. Check the troubleshooting section above
-2. Verify all prerequisites are met
-3. Check script logs for error messages
-4. Ensure sufficient system resources
+1. ArgoCD monitors the Git repository
+2. Changes are automatically deployed
+3. Self-healing and pruning enabled
+4. Full audit trail in ArgoCD UI

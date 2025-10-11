@@ -1,0 +1,20 @@
+# Environment files
+.env
+
+# Shared resources
+shared/token
+shared/*.log
+
+# Vagrant
+.vagrant/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo

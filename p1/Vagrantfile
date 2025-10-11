@@ -1,45 +1,56 @@
+# 42 IOT - Project 1 Vagrantfile
+# ================================
+
+# Load environment variables
+# require 'dotenv'
+# Dotenv.load('.env') if File.exist?('.env')
+# Load environment variables from .env manually
+if File.exist?('.env')
+  File.readlines('.env').each do |line|
+    next if line.strip.empty? || line.start_with?('#')
+    key, value = line.strip.split('=', 2)
+    ENV[key] = value
+  end
+end
+
+
+# Configuration
+username = ENV['USERNAME'] || 'oel-bour'
+server_ip = ENV['SERVER_IP'] || '192.168.56.110'
+worker_ip = ENV['WORKER_IP'] || '192.168.56.111'
+vm_memory = (ENV['VM_MEMORY'] || '1024').to_i
+vm_cpus = (ENV['VM_CPUS'] || '2').to_i
+
 Vagrant.configure("2") do |config|
-  # Global configuration
-  config.vm.box = "ubuntu/jammy64"
-  
-  # Global provider settings
+  # Shared folder for token exchange
+  config.vm.synced_folder "./shared", "/vagrant_shared"
+  # VirtualBox provider settings
   config.vm.provider "virtualbox" do |vb|
-    vb.memory = 1024  # 1GB RAM
-    vb.cpus = 1       # 1 CPU
-    vb.gui = false    # Headless mode
+    vb.memory = vm_memory
+    vb.cpus = vm_cpus
   end
-  
-  # Enable shared folders for token sharing between VMs
-  config.vm.synced_folder ".", "/vagrant"
 
-  # SERVER NODE (Controller)
-  config.vm.define "agiS" do |server|
-    server.vm.hostname = "agiS"
-    server.vm.network "private_network", ip: "192.168.56.110"
-    
-    # VirtualBox specific settings
+  # Server node (K3s master)
+  config.vm.define "#{username}S" do |server|
+    server.vm.hostname = "#{username}S"
     server.vm.provider "virtualbox" do |vb|
-      vb.name = "agiS"
+      vb.name = "#{username}S"
     end
-    
-    # Provisioning scripts
-    server.vm.provision "shell", path: "scripts/install_common.sh"
-    server.vm.provision "shell", path: "scripts/install_k3s_server.sh"
-    server.vm.provision "shell", path: "scripts/setup_kubeconfig.sh"
+
+    server.vm.box = "bento/debian-12"
+    server.vm.network "private_network", ip: server_ip
+    server.vm.provision "shell", path: "./scripts/server.sh", args: [server_ip]
   end
 
-  # WORKER NODE (Agent)
-  config.vm.define "agiSW" do |worker|
-    worker.vm.hostname = "agiSW"
-    worker.vm.network "private_network", ip: "192.168.56.111"
-    
-    # VirtualBox specific settings
+  # Worker node (K3s agent)
+  config.vm.define "#{username}SW" do |worker|
+    worker.vm.hostname = "#{username}SW"
     worker.vm.provider "virtualbox" do |vb|
-      vb.name = "agiSW"
+      vb.name = "#{username}SW"
     end
-    
-    # Provisioning scripts
-    worker.vm.provision "shell", path: "scripts/install_common.sh"
-    worker.vm.provision "shell", path: "scripts/install_k3s_agent.sh"
+
+    worker.vm.box = "bento/debian-12"
+    worker.vm.network "private_network", ip: worker_ip
+    worker.vm.provision "shell", path: "./scripts/agent.sh", args: [server_ip]
   end
 end

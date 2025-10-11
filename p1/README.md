@@ -1,92 +1,57 @@
-# Part 1: K3s + Vagrant (Two-Node Cluster)
+# 42 IOT - Project 1
 
-This part sets up a **two-node K3s cluster** using Vagrant with one controller node and one worker node.
+A Kubernetes (K3s) cluster setup for IoT development using Vagrant and VirtualBox.
 
-## 🚀 Quick Start
+## Quick Start
 
 ```bash
-# Navigate to p1 directory
-cd p1
-
 # Start the cluster
-vagrant up
+make up
 
-# Verify both VMs are running
-vagrant status
+# Access server node
+make ssh-server
 
-# SSH into server node
-vagrant ssh yourloginS
+# Access worker node  
+make ssh-worker
 
-# Check cluster status
-kubectl get nodes -o wide
-kubectl get pods --all-namespaces
+# Stop the cluster
+make down
 ```
 
-## 🔧 Configuration
+## Project Structure
 
-### Machine Names
-- **Server**: `yourloginS` (e.g., `johnS`)
-- **Worker**: `yourloginSW` (e.g., `johnSW`)
-
-### Network Configuration
-- **Server IP**: 192.168.56.110
-- **Worker IP**: 192.168.56.111
-- **Interface**: eth1
-
-## 📋 Requirements Met
-
-- [x] Two virtual machines using Vagrant
-- [x] Latest stable Ubuntu distribution (ubuntu/focal64)
-- [x] Resource limits: 1 CPU, 1GB RAM
-- [x] Correct hostnames with S and SW suffixes
-- [x] Dedicated IP addresses on eth1 interface
-- [x] Passwordless SSH access
-- [x] K3s server mode on controller
-- [x] K3s agent mode on worker
-- [x] kubectl installed and working
-- [x] Cluster formation between server and worker
-
-## 🧪 Testing
-
-### Verify Network Configuration
-```bash
-# On both machines
-ip a show eth1
-# Should show correct IP addresses
+```
+p1/
+├── README.md           # This file
+├── Makefile           # Build automation
+├── Vagrantfile        # VM configuration
+├── .env               # Environment variables
+├── .gitignore         # Git ignore rules
+├── scripts/           # Provisioning scripts
+│   ├── server.sh      # Server node setup
+│   └── agent.sh       # Worker node setup
+└── shared/            # Shared resources
+    └── token          # K3s cluster token
 ```
 
-### Verify Hostnames
-```bash
-# On both machines
-hostname
-# Should show yourloginS and yourloginSW
-```
+## Requirements
 
-### Verify K3s Cluster
-```bash
-# On server node
-kubectl get nodes -o wide
-# Should show 2 nodes (server + worker)
+- Vagrant
+- VirtualBox
+- 4GB+ RAM available for VMs
 
-kubectl get pods --all-namespaces
-# Should show system pods running
-```
+## Configuration
 
-## 🆘 Troubleshooting
+Edit `.env` file to customize:
+- Username
+- Network settings
+- VM resources
 
-### K3s Agent Not Joining
-1. Check if token file exists: `ls -la /vagrant/k3s_token`
-2. Verify network connectivity: `ping 192.168.56.110`
-3. Check agent logs: `journalctl -u k3s-agent -f`
+## Commands
 
-### kubectl Permission Issues
-1. Use sudo: `sudo kubectl get nodes`
-2. Check kubeconfig: `sudo cat /etc/rancher/k3s/k3s.yaml`
-
-## 📁 Files
-
-- `Vagrantfile` - Defines two VMs with proper configuration
-- `scripts/install_common.sh` - Common packages and Docker installation
-- `scripts/install_k3s_server.sh` - K3s server installation
-- `scripts/install_k3s_agent.sh` - K3s agent installation
-- `scripts/setup_kubeconfig.sh` - kubectl configuration setup
+- `make help` - Show all available commands
+- `make up` - Start the cluster
+- `make down` - Stop the cluster
+- `make clean` - Clean up resources
+- `make ssh-server` - SSH to server node
+- `make ssh-worker` - SSH to worker node
