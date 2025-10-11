@@ -1,160 +1,78 @@
-# Part 2 - Three Applications with K3s
+# 42 IOT - Project 2
 
-This part of the Inception-of-Things project demonstrates how to deploy three web applications using K3s with host-based routing.
+A Kubernetes application deployment project featuring multiple web applications with ingress routing using K3s.
 
-## Overview
+## Quick Start
 
-Part 2 sets up:
-- A single VM (agiS) with K3s server
-- Three web applications (app1, app2, app3)
-- Ingress controller for host-based routing
-- app2 has 3 replicas as required
+```bash
+# Start the cluster and deploy applications
+make up
 
-## Host-based Routing
+# Access server node
+make ssh-server
 
-The applications are accessible via different host headers:
-- `app1.com` → App 1 (1 replica)
-- `app2.com` → App 2 (3 replicas)
-- `app3.com` → App 3 (1 replica)
-- Default (no host header) → App 3
+# Check application status
+make status
+
+# Stop the cluster
+make down
+```
 
 ## Project Structure
 
 ```
 p2/
-├── Vagrantfile                    # VM configuration
-├── README.md                      # This documentation
-├── scripts/                       # Provisioning scripts
-│   ├── install_common.sh         # Common tools installation
-│   ├── fix_network.sh            # Network configuration
-│   ├── install_k3s.sh            # K3s installation
-│   ├── deploy_applications.sh    # Applications deployment
-│   └── setup_ingress.sh          # Ingress configuration
-└── k8s/                          # Kubernetes manifests
-    ├── deployments/              # Application deployments
-    │   ├── app1.yaml
-    │   ├── app2.yaml
-    │   └── app3.yaml
-    ├── services/                 # Application services
-    │   ├── app1-service.yaml
-    │   ├── app2-service.yaml
-    │   └── app3-service.yaml
-    ├── configmaps/               # HTML content
-    │   ├── app1-html.yaml
-    │   ├── app2-html.yaml
-    │   └── app3-html.yaml
-    └── ingress/                  # Ingress configuration
-        └── iot-apps-ingress.yaml
+├── README.md           # This file
+├── Makefile           # Build automation
+├── Vagrantfile        # VM configuration
+├── .env               # Environment variables
+├── .gitignore         # Git ignore rules
+├── scripts/           # Provisioning scripts
+│   └── server.sh      # Server setup with app deployment
+├── manifests/         # Kubernetes manifests
+│   ├── apps/          # Application deployments
+│   │   ├── app1/      # First web application
+│   │   ├── app2/      # Second web application
+│   │   └── app3/      # Third web application
+│   └── ingress.yaml   # Ingress configuration
+└── shared/            # Shared resources
+    └── token          # K3s cluster token
 ```
 
-## Usage
+## Applications
 
-### 1. Setup and Run Part 2
-```bash
-# From the project root
-./scripts/run_p2.sh
-```
+This project deploys 3 web applications:
 
-This will:
-- Create and start the agiS VM
-- Install K3s server
-- Deploy the three applications
-- Configure Ingress for host-based routing
-- Test the applications
+- **App1** (app1.com) - "You are in app one, congratulations!"
+- **App2** (app2.com) - Second application
+- **App3** (app3.com) - Third application (also serves as default)
 
-### 2. Evaluate Part 2
-```bash
-# From the project root
-./scripts/evaluate_p2.sh
-```
+## Requirements
 
-This will test all requirements from the correction:
-- Vagrantfile configuration
-- VM setup and connectivity
-- K3s cluster functionality
-- Application deployment
-- Host-based routing
+- Vagrant
+- VirtualBox
+- 4GB+ RAM available for VMs
 
-### 3. Manual Testing
+## Configuration
 
-SSH into the VM:
-```bash
-cd p2
-vagrant ssh agiS
-```
+Edit `.env` file to customize:
+- Username
+- Network settings
+- VM resources
 
-Check cluster status:
-```bash
-export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
-kubectl get nodes -o wide
-kubectl get all -n kube-system
-kubectl get all -n iot-apps
-```
+## Commands
 
-Test applications:
-```bash
-# Get Traefik IP
-TRAEFIK_IP=$(kubectl get svc -n kube-system traefik -o jsonpath='{.spec.clusterIP}')
+- `make help` - Show all available commands
+- `make up` - Start cluster and deploy applications
+- `make down` - Stop the cluster
+- `make clean` - Clean up resources
+- `make ssh-server` - SSH to server node
+- `make status` - Check application status
+- `make logs` - View application logs
 
-# Test app1.com
-curl -H "Host: app1.com" http://$TRAEFIK_IP
+## Accessing Applications
 
-# Test app2.com
-curl -H "Host: app2.com" http://$TRAEFIK_IP
-
-# Test app3.com
-curl -H "Host: app3.com" http://$TRAEFIK_IP
-
-# Test default routing
-curl http://$TRAEFIK_IP
-```
-
-## Requirements Met
-
-### Configuration
-- ✅ Vagrantfile present in p2 folder
-- ✅ Single VM (agiS) with correct naming
-- ✅ Latest stable Ubuntu distribution (jammy64)
-- ✅ eth1 interface with IP 192.168.56.110
-- ✅ VM name includes login + S (agiS)
-
-### Usage
-- ✅ SSH access to VM
-- ✅ eth1 interface with correct IP
-- ✅ Correct hostname (agiS)
-- ✅ K3s server running
-- ✅ Cluster with 1 node
-- ✅ 3 applications deployed
-- ✅ app2 has 3 replicas
-- ✅ Ingress configured for host-based routing
-- ✅ All applications accessible via correct host headers
-
-## Architecture
-
-```
-Client Request
-     ↓
-Traefik Ingress Controller
-     ↓
-Host-based Routing:
-- app1.com → app1-service → app1 pods (1 replica)
-- app2.com → app2-service → app2 pods (3 replicas)
-- app3.com → app3-service → app3 pods (1 replica)
-- default → app3-service → app3 pods (1 replica)
-```
-
-## Provisioning Scripts
-
-- **`install_common.sh`**: Installs basic tools and updates system
-- **`fix_network.sh`**: Configures eth1 interface with static IP
-- **`install_k3s.sh`**: Installs and configures K3s server
-- **`deploy_applications.sh`**: Deploys the three applications
-- **`setup_ingress.sh`**: Installs Traefik and configures Ingress
-
-## Kubernetes Manifests
-
-All Kubernetes resources are organized in separate YAML files for better maintainability:
-- Deployments define the application pods
-- Services expose the applications internally
-- ConfigMaps contain the HTML content
-- Ingress defines the host-based routing rules
+After deployment, you can access the applications at:
+- http://app1.com (or via server IP)
+- http://app2.com (or via server IP)  
+- http://app3.com (or via server IP)

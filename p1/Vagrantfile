@@ -1,96 +1,56 @@
-Vagrant.configure("2") do |config|
-    username = `whoami`.strip
-    config.vm.synced_folder "./confs", "/vagrant_shared"
-  
-    config.vm.provider "virtualbox" do |vb|
-      vb.memory = 1024
-      vb.cpus = 2
-    end
-  
-    config.vm.define "#{username}S" do |server|
-      server.vm.hostname = "#{username}S"
-      server.vm.provider "virtualbox" do |vb|
-        vb.name = "#{username}S"
-      end
-  
-      server.vm.box = "bento/debian-12"
-      server.vm.network "private_network", ip: "192.168.56.110"
-      
-      # Server provisioning - install k3s master
-      server.vm.provision "shell", inline: <<-SHELL
-        # basic config
-        apt update -y
+# 42 IOT - Project 1 Vagrantfile
+# ================================
 
-        # k3s
-        echo "[LOG] - Install k3s"
-        export K3S_KUBECONFIG_MODE="644"
-        export INSTALL_K3S_EXEC="server --node-external-ip=192.168.56.110 --bind-address=192.168.56.110 --flannel-iface=eth1"
-        curl -sfL https://get.k3s.io | sh -
-        if [ $? -ne 0 ]; then
-            echo "Failed to install k3s. Exiting."
-            exit 1
-        fi
-
-        # share token
-        echo "[LOG] - Share token"
-        TIMEOUT=30
-        while [ ! -f /var/lib/rancher/k3s/server/node-token ]; do
-            sleep 1
-            TIMEOUT=$((TIMEOUT - 1))
-            if [ "$TIMEOUT" -eq 0 ]; then
-                echo "Token file not generated."
-                exit 1
-            fi
-        done
-        cp /var/lib/rancher/k3s/server/node-token /vagrant_shared/token
-
-        # alias k for kubectl
-        echo 'export PATH="/sbin:$PATH"' >> $HOME/.bashrc
-        echo "alias k='kubectl'" | sudo tee /etc/profile.d/00-aliases.sh > /dev/null
-      SHELL
-    end
-  
-    config.vm.define "#{username}SW" do |worker|
-      worker.vm.hostname = "#{username}SW"
-      worker.vm.provider "virtualbox" do |vb|
-        vb.name = "#{username}SW"
-      end
-  
-      worker.vm.box = "bento/debian-12"
-      worker.vm.network "private_network", ip: "192.168.56.111"
-      
-      # Worker provisioning - install k3s agent
-      worker.vm.provision "shell", inline: <<-SHELL
-        # basic config
-        apt update -y
-        apt-get install -y curl
-
-        # checking token
-        TIMEOUT=10
-        while [ ! -f "/vagrant_shared/token" ]; do
-            sleep 1
-            TIMEOUT=$((TIMEOUT - 1))
-            if [ "$TIMEOUT" -eq 0 ]; then
-                echo "Token file not found."
-                exit 1
-            fi
-        done
-
-        # k3s
-        echo "[LOG] - Install k3s"
-        echo "[LOG] - Master node: 192.168.56.110"
-        export K3S_TOKEN_FILE=/vagrant_shared/token
-        export K3S_URL=https://192.168.56.110:6443
-        export INSTALL_K3S_EXEC="--flannel-iface=eth1"
-        curl -sfL https://get.k3s.io | sh -
-        if [ $? -ne 0 ]; then
-            echo "Failed to install k3s. Exiting."
-            exit 1
-        fi
-
-        echo 'export PATH="/sbin:$PATH"' >> $HOME/.bashrc
-        echo "alias k='kubectl'" | sudo tee /etc/profile.d/00-aliases.sh > /dev/null
-      SHELL
-    end
+# Load environment variables
+# require 'dotenv'
+# Dotenv.load('.env') if File.exist?('.env')
+# Load environment variables from .env manually
+if File.exist?('.env')
+  File.readlines('.env').each do |line|
+    next if line.strip.empty? || line.start_with?('#')
+    key, value = line.strip.split('=', 2)
+    ENV[key] = value
   end
-  
+end
+
+
+# Configuration
+username = ENV['USERNAME'] || 'oel-bour'
+server_ip = ENV['SERVER_IP'] || '192.168.56.110'
+worker_ip = ENV['WORKER_IP'] || '192.168.56.111'
+vm_memory = (ENV['VM_MEMORY'] || '1024').to_i
+vm_cpus = (ENV['VM_CPUS'] || '2').to_i
+
+Vagrant.configure("2") do |config|
+  # Shared folder for token exchange
+  config.vm.synced_folder "./shared", "/vagrant_shared"
+  # VirtualBox provider settings
+  config.vm.provider "virtualbox" do |vb|
+    vb.memory = vm_memory
+    vb.cpus = vm_cpus
+  end
+
+  # Server node (K3s master)
+  config.vm.define "#{username}S" do |server|
+    server.vm.hostname = "#{username}S"
+    server.vm.provider "virtualbox" do |vb|
+      vb.name = "#{username}S"
+    end
+
+    server.vm.box = "bento/debian-12"
+    server.vm.network "private_network", ip: server_ip
+    server.vm.provision "shell", path: "./scripts/server.sh", args: [server_ip]
+  end
+
+  # Worker node (K3s agent)
+  config.vm.define "#{username}SW" do |worker|
+    worker.vm.hostname = "#{username}SW"
+    worker.vm.provider "virtualbox" do |vb|
+      vb.name = "#{username}SW"
+    end
+
+    worker.vm.box = "bento/debian-12"
+    worker.vm.network "private_network", ip: worker_ip
+    worker.vm.provision "shell", path: "./scripts/agent.sh", args: [server_ip]
+  end
+end
