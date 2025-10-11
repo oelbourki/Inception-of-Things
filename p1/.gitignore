@@ -2,8 +2,8 @@
 .env
 
 # Shared resources
-shared/token
-shared/*.log
+# shared/token
+# shared/*.log
 
 # Vagrant
 .vagrant/
