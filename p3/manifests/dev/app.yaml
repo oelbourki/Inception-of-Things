@@ -1,20 +1,20 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: demo-app
+  name: wil-playground-app
   namespace: argocd
   labels:
-    app.kubernetes.io/name: demo-app
+    app.kubernetes.io/name: wil-playground
     app.kubernetes.io/version: "1.0.0"
 spec:
   project: default
   source:
-    repoURL: https://github.com/oelbourki/demo-argocd-repo
+    repoURL: https://github.com/oelbourki/wil-playground-argocd
     targetRevision: HEAD
-    path: manifests
+    path: .
   destination:
     server: https://kubernetes.default.svc
-    namespace: demo
+    namespace: dev
   syncPolicy:
     automated:
       selfHeal: true

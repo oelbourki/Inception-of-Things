@@ -1,9 +1,10 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: playground-ingress
+  name: wil-playground-ingress
+  namespace: dev
   labels:
-    app: argocd
+    app: wil-playground
   annotations:
     ingress.kubernetes.io/ssl-redirect: "false"
 spec:
@@ -14,6 +15,6 @@ spec:
         pathType: Prefix
         backend:
           service:
-            name: playground
+            name: wil-playground
             port:
-              number: 80
+              number: 8888
