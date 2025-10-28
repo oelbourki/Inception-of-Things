@@ -74,12 +74,13 @@ log_info "Installing ArgoCD with Helm..."
 helm upgrade --install argocd argo/argo-cd \
   --namespace "$ARGOCD_NAMESPACE" \
   --set server.service.type=ClusterIP \
+  --set server.insecure=true \
   --set server.ingress.enabled=true \
-  --set server.ingress.ingressClassName=nginx \
+  --set server.ingress.ingressClassName=traefik \
   --set server.ingress.hosts[0]=localhost \
   --set server.ingress.paths[0]=/argocd \
-  --set server.ingress.annotations."nginx\.ingress\.kubernetes\.io/ssl-redirect"=false \
-  --set server.ingress.annotations."nginx\.ingress\.kubernetes\.io/rewrite-target"=/ \
+  --set server.ingress.annotations."ingress\.kubernetes\.io/ssl-redirect"=false \
+  --set server.ingress.annotations."traefik\.ingress\.kubernetes\.io/rewrite\.target"=/ \
   --wait \
   --timeout=10m
 

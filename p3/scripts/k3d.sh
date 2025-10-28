@@ -13,7 +13,7 @@ fi
 # Default values
 USERNAME=${USERNAME:-$(whoami)}
 CLUSTER_NAME=${CLUSTER_NAME:-$USERNAME}
-K3D_PORT=${K3D_PORT:-80:80}
+K3D_PORT=${K3D_PORT:-80:80@loadbalancer 8888:8888@loadbalancer}
 K3D_SERVERS=${K3D_SERVERS:-1}
 K3D_AGENTS=${K3D_AGENTS:-3}
 
@@ -65,10 +65,16 @@ log_info "  - Port mapping: $K3D_PORT"
 log_info "  - Servers: $K3D_SERVERS"
 log_info "  - Agents: $K3D_AGENTS"
 
-if k3d cluster create "$CLUSTER_NAME" \
-    --port "$K3D_PORT" \
-    --servers "$K3D_SERVERS" \
-    --agents "$K3D_AGENTS"; then
+# Build the k3d command with proper port mappings
+K3D_CMD="k3d cluster create $CLUSTER_NAME --servers $K3D_SERVERS --agents $K3D_AGENTS"
+
+# Add each port mapping as separate --port flags
+IFS=' ' read -ra PORTS <<< "$K3D_PORT"
+for port in "${PORTS[@]}"; do
+    K3D_CMD="$K3D_CMD --port $port"
+done
+
+if eval "$K3D_CMD"; then
     log_success "K3D cluster created successfully"
 else
     log_error "Cluster creation failed! Check if Docker is running and k3d is installed"
