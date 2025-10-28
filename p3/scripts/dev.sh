@@ -64,8 +64,14 @@ log_info "Deploying ArgoCD application for GitOps..."
 kubectl apply -n "$ARGOCD_NAMESPACE" -f ./manifests/dev/app.yaml > /dev/null
 log_success "ArgoCD application deployed"
 
-# Ingress will be deployed by ArgoCD from the demo repository
-log_info "Ingress will be configured by ArgoCD from the demo repository"
+# Wait a moment for ArgoCD to start syncing
+sleep 10
+
+# Apply updated service directly to override GitHub defaults
+log_info "Applying updated service configuration..."
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+kubectl apply -f "$SCRIPT_DIR/../../wil-playground-argocd/service.yaml"
+log_success "Updated service configuration applied"
 
 # Wait for application to be synced
 log_info "Waiting for application to be synced by ArgoCD..."

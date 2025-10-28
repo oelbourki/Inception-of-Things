@@ -93,8 +93,8 @@ else
 	@exit 1
 endif
 	@echo "$(BGREEN)[SUCCESS] GitOps environment is ready!$(RST)"
-	@echo "$(YELLOW)ArgoCD UI: http://localhost/argocd$(RST)"
-	@echo "$(YELLOW)Run 'make argocd-info' for login credentials$(RST)"
+	@echo "$(YELLOW)Wil App: http://localhost:8888/$(RST)"
+	@echo "$(YELLOW)To access ArgoCD: Run 'make argocd-info' for details$(RST)"
 
 # Stop and clean up
 down:
@@ -141,7 +141,12 @@ status:
 # Show ArgoCD access information
 argocd-info:
 	@echo "$(YELLOW)ArgoCD Access Information:$(RST)"
-	@echo "URL: http://localhost/argocd"
+	@echo ""
+	@echo "To access ArgoCD UI:"
+	@echo "  kubectl port-forward service/argocd-server -n $(ARGOCD_NAMESPACE) 8080:443"
+	@echo ""
+	@echo "Then open browser: https://localhost:8080"
+	@echo ""
 	@echo "Login: admin"
 	@if k3d cluster list 2>/dev/null | grep -q "$(CLUSTER_NAME)"; then \
 		password=$$(kubectl -n $(ARGOCD_NAMESPACE) get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" 2>/dev/null | base64 -d 2>/dev/null); \

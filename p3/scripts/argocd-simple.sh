@@ -74,24 +74,18 @@ log_info "Installing ArgoCD with Helm..."
 helm upgrade --install argocd argo/argo-cd \
   --namespace "$ARGOCD_NAMESPACE" \
   --set server.service.type=ClusterIP \
-  --set server.insecure=true \
-  --set server.ingress.enabled=true \
-  --set server.ingress.ingressClassName=traefik \
-  --set server.ingress.hosts[0]=localhost \
-  --set server.ingress.paths[0]=/argocd \
-  --set server.ingress.annotations."ingress\.kubernetes\.io/ssl-redirect"=false \
-  --set server.ingress.annotations."traefik\.ingress\.kubernetes\.io/rewrite\.target"=/ \
-  --wait \
-  --timeout=10m
+  --set server.ingress.enabled=false \
+  --timeout=1m
 
 log_success "ArgoCD installed with Helm"
 
 # Wait for pods to be ready
 log_info "Waiting for ArgoCD pods to be ready..."
-kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=argocd-server -n "$ARGOCD_NAMESPACE" --timeout=300s
-kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=argocd-application-controller -n "$ARGOCD_NAMESPACE" --timeout=300s
+log_info "Waiting up to 120 seconds for pods..."
+kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=argocd-server -n "$ARGOCD_NAMESPACE" --timeout=120s || log_warning "ArgoCD server pod not ready yet, continuing..."
+kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=argocd-application-controller -n "$ARGOCD_NAMESPACE" --timeout=120s || log_warning "ArgoCD controller pod not ready yet, continuing..."
 
-log_success "ArgoCD pods are ready"
+log_success "ArgoCD installation completed"
 
 # Get admin password
 log_info "Retrieving ArgoCD admin password..."
@@ -102,7 +96,13 @@ if [ -n "$password" ]; then
     echo ""
     echo "=========================================="
     echo "ArgoCD Access Information:"
-    echo "URL: http://localhost/argocd"
+    echo ""
+    echo "To access ArgoCD UI, run in a separate terminal:"
+    echo "  kubectl port-forward service/argocd-server -n $ARGOCD_NAMESPACE 8080:443"
+    echo ""
+    echo "Then open in browser:"
+    echo "  https://localhost:8080"
+    echo ""
     echo "Username: admin"
     echo "Password: $password"
     echo "=========================================="

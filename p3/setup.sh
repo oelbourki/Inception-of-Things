@@ -23,7 +23,7 @@ if [ ! -f .env ]; then
 # 42 IOT Project 3 Configuration
 USERNAME=oel-bour
 CLUSTER_NAME=oel-bour
-K3D_PORT=80:80
+K3D_PORT="80:80@loadbalancer 8888:8888@loadbalancer"
 K3D_SERVERS=1
 K3D_AGENTS=3
 ARGOCD_NAMESPACE=argocd
