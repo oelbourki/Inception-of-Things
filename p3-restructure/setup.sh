@@ -19,11 +19,11 @@ echo ""
 # Check if .env exists, if not create it
 if [ ! -f .env ]; then
     echo -e "${YELLOW}Creating .env file...${NC}"
-    cat > .env << 'EOF'
+    cat > .env << EOF
 # 42 IOT Project 3 Configuration
-USERNAME=oel-bour
-CLUSTER_NAME=oel-bour
-K3D_PORT="80:80@loadbalancer 8888:8888@loadbalancer"
+USERNAME=$(whoami)
+CLUSTER_NAME=$(whoami)
+K3D_PORT="80:80@loadbalancer 8081:80@loadbalancer 8888:8888@loadbalancer"
 K3D_SERVERS=1
 K3D_AGENTS=3
 ARGOCD_NAMESPACE=argocd
@@ -65,6 +65,6 @@ echo "  - ArgoCD for GitOps"
 echo "  - Development application"
 echo "  - Ingress for access"
 echo ""
-echo "ArgoCD will be available at: https://localhost:8081 (via port-forward)"
+echo "ArgoCD will be available at: https://localhost:8081 (via LoadBalancer, no port-forward needed)"
 echo "Wil App will be available at: http://localhost:8888"
 

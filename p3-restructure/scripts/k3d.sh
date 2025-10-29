@@ -16,7 +16,7 @@ fi
 # Default values
 USERNAME=${USERNAME:-$(whoami)}
 CLUSTER_NAME=${CLUSTER_NAME:-$USERNAME}
-K3D_PORT=${K3D_PORT:-"80:80@loadbalancer 8888:8888@loadbalancer"}
+K3D_PORT=${K3D_PORT:-"80:80@loadbalancer 8081:80@loadbalancer 8888:8888@loadbalancer"}
 K3D_SERVERS=${K3D_SERVERS:-1}
 K3D_AGENTS=${K3D_AGENTS:-3}
 

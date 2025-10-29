@@ -22,10 +22,10 @@ ifneq (,$(wildcard $(ENV_FILE)))
     export
 endif
 
-# Default values
-USERNAME ?= oel-bour
-CLUSTER_NAME ?= oel-bour
-K3D_PORT ?= 80:80@loadbalancer 8888:8888@loadbalancer
+# Default values - use current user if not set in .env
+USERNAME ?= $(shell whoami)
+CLUSTER_NAME ?= $(shell whoami)
+K3D_PORT ?= 80:80@loadbalancer 8081:443@loadbalancer 8888:8888@loadbalancer
 K3D_SERVERS ?= 1
 K3D_AGENTS ?= 3
 ARGOCD_NAMESPACE ?= argocd
@@ -35,7 +35,7 @@ DEV_NAMESPACE ?= dev
 UNAME_S := $(shell uname -s)
 
 # Phony targets
-.PHONY: help all up down clean fclean cleanup-full cleanup-ns-nodes status argocd-info argocd-port-forward logs check-env print-header
+.PHONY: help all up down clean fclean cleanup-full cleanup-ns-nodes status argocd-info argocd-port-forward argocd-port-forward-bg logs check-env print-header
 
 # Default target
 .DEFAULT_GOAL := help
@@ -55,8 +55,9 @@ help: print-header
 	@echo "    $(BLU)cleanup-ns-nodes$(RST)  Clean namespaces and nodes only"
 	@echo ""
 	@echo "$(GRN)  Access:$(RST)"
-	@echo "    $(BLU)argocd-info$(RST)      Show ArgoCD access information"
-	@echo "    $(BLU)argocd-port-forward$(RST)  Start ArgoCD port-forward (8081:443)"
+	@echo "    $(BLU)argocd-info$(RST)          Show ArgoCD access information"
+	@echo "    $(BLU)argocd-port-forward$(RST)  Start ArgoCD port-forward (8081:443) - foreground"
+	@echo "    $(BLU)argocd-port-forward-bg$(RST)  Start ArgoCD port-forward in background"
 	@echo ""
 	@echo "$(GRN)  Status:$(RST)"
 	@echo "    $(BLU)status$(RST)       Show cluster and application status"
@@ -102,11 +103,18 @@ endif
 	@echo "$(BGREEN)[SUCCESS] GitOps environment is ready!$(RST)"
 	@echo "$(YELLOW)Cluster: $(CLUSTER_NAME)$(RST)"
 	@echo "$(YELLOW)Wil App: http://localhost:8888/$(RST)"
-	@echo "$(YELLOW)To access ArgoCD: Run 'make argocd-info' for details$(RST)"
+	@echo ""
+	@echo "$(YELLOW)━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━$(RST)"
+	@echo "$(YELLOW)To access ArgoCD:$(RST)"
+	@echo "$(BLU)  Direct access: http://localhost:8081/$(RST)"
+	@echo "$(BLU)  (No port-forward needed! Configured via Ingress/Traefik)$(RST)"
+	@echo "$(BLU)  Run 'make argocd-info' to get credentials$(RST)"
+	@echo "$(YELLOW)━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━$(RST)"
 
 # Stop and clean up
 down:
 	@echo "$(YELLOW)[INFO] Stopping GitOps environment...$(RST)"
+	@echo "$(YELLOW)Cluster name: $(CLUSTER_NAME)$(RST)"
 	@k3d cluster delete $(CLUSTER_NAME) 2>/dev/null || true
 	@echo "$(GRN)[SUCCESS] Environment stopped$(RST)"
 
@@ -119,6 +127,7 @@ clean: down
 # Full cleanup including cluster deletion
 fclean: clean
 	@echo "$(YELLOW)[INFO] Performing full cleanup...$(RST)"
+	@echo "$(YELLOW)Cluster name: $(CLUSTER_NAME)$(RST)"
 	@k3d cluster delete $(CLUSTER_NAME) 2>/dev/null || true
 	@echo "$(GRN)[SUCCESS] Full cleanup complete$(RST)"
 
@@ -164,9 +173,9 @@ argocd-info:
 	@echo "$(YELLOW)ArgoCD Access Information:$(RST)"
 	@echo ""
 	@echo "To access ArgoCD UI:"
-	@echo "  kubectl port-forward service/argocd-server -n $(ARGOCD_NAMESPACE) 8081:443"
+	@echo "  kubectl port-forward service/argocd-server -n $(ARGOCD_NAMESPACE) 8081:80"
 	@echo ""
-	@echo "Then open browser: https://localhost:8081"
+	@echo "Then open browser: http://localhost:8081/ (HTTP - insecure mode enabled)"
 	@echo ""
 	@echo "Login: admin"
 	@if k3d cluster list 2>/dev/null | grep -q "$(CLUSTER_NAME)"; then \
@@ -185,6 +194,28 @@ argocd-info:
 argocd-port-forward:
 	@echo "$(YELLOW)[INFO] Starting ArgoCD port-forward...$(RST)"
 	@./scripts/argocd-port-forward.sh
+
+# Start ArgoCD port-forward in background
+argocd-port-forward-bg:
+	@echo "$(YELLOW)[INFO] Starting ArgoCD port-forward in background...$(RST)"
+	@if k3d cluster list 2>/dev/null | grep -q "$(CLUSTER_NAME)"; then \
+		export KUBECONFIG=$$(k3d kubeconfig write $(CLUSTER_NAME) 2>/dev/null); \
+		if pgrep -f "kubectl.*port-forward.*argocd-server.*8081" > /dev/null; then \
+			echo "$(GRN)Port-forward is already running$(RST)"; \
+		else \
+			nohup kubectl port-forward service/argocd-server -n $(ARGOCD_NAMESPACE) 8081:443 > /dev/null 2>&1 & \
+			sleep 2; \
+			if pgrep -f "kubectl.*port-forward.*argocd-server.*8081" > /dev/null; then \
+				echo "$(GRN)✓ Port-forward started in background$(RST)"; \
+				echo "$(YELLOW)Access ArgoCD at: https://localhost:8081$(RST)"; \
+				echo "$(YELLOW)To stop: pkill -f 'kubectl.*port-forward.*argocd-server.*8081'$(RST)"; \
+			else \
+				echo "$(RED)✗ Failed to start port-forward$(RST)"; \
+			fi; \
+		fi; \
+	else \
+		echo "$(RED)✗ Cluster not running$(RST)"; \
+	fi
 
 # View application logs
 logs:

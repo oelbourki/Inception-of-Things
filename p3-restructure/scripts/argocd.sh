@@ -102,7 +102,29 @@ log_info "Waiting up to 300 seconds for pods..."
 kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=argocd-server -n "$ARGOCD_NAMESPACE" --timeout=300s || log_warning "ArgoCD server pod not ready yet, continuing..."
 kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=argocd-application-controller -n "$ARGOCD_NAMESPACE" --timeout=300s || log_warning "ArgoCD controller pod not ready yet, continuing..."
 
-# No ingress needed - ArgoCD accessible via port-forward on port 8081
+# Configure ArgoCD server to allow insecure mode (for local access)
+log_info "Configuring ArgoCD server for insecure mode..."
+kubectl patch configmap argocd-cmd-params-cm -n "$ARGOCD_NAMESPACE" --type merge -p '{"data":{"server.insecure":"true","server.basehref":"/"}}' 2>/dev/null || {
+    log_info "Creating argocd-cmd-params-cm configmap..."
+    kubectl create configmap argocd-cmd-params-cm -n "$ARGOCD_NAMESPACE" --from-literal=server.insecure=true --from-literal=server.basehref=/ 2>/dev/null || log_warning "Could not create configmap"
+}
+log_success "ArgoCD insecure mode configured"
+
+# Restart ArgoCD server to apply configuration
+log_info "Restarting ArgoCD server to apply configuration..."
+kubectl rollout restart deployment argocd-server -n "$ARGOCD_NAMESPACE" >/dev/null 2>&1 || true
+log_info "Waiting for ArgoCD server to restart..."
+kubectl wait --for=condition=available --timeout=120s deployment/argocd-server -n "$ARGOCD_NAMESPACE" 2>/dev/null || log_warning "ArgoCD server restart timeout, continuing..."
+
+# Create Ingress for ArgoCD (accessible via k3d port mapping 8081:80)
+log_info "Creating Ingress for ArgoCD direct access on port 8081..."
+if [ -f "$PROJECT_ROOT/manifests/argocd/ingress.yaml" ]; then
+    log_info "Applying Ingress manifest..."
+    kubectl apply -f "$PROJECT_ROOT/manifests/argocd/ingress.yaml"
+    log_success "ArgoCD Ingress created"
+else
+    log_warning "Ingress manifest not found, ArgoCD will only be accessible via port-forward"
+fi
 
 log_success "ArgoCD installation completed"
 
@@ -119,11 +141,10 @@ if [ -n "$password" ]; then
     echo ""
     echo "To access ArgoCD UI:"
     echo ""
-    echo "1. Run port-forward in a separate terminal:"
-    echo "   kubectl port-forward service/argocd-server -n $ARGOCD_NAMESPACE 8081:443"
+    echo "ArgoCD is exposed directly via Ingress on port 8081:"
+    echo "  URL: http://localhost:8081/ (HTTP - insecure mode enabled)"
     echo ""
-    echo "2. Then open in browser:"
-    echo "   https://localhost:8081"
+    echo "No port-forward needed! (or use 'make argocd-port-forward' if direct access doesn't work)"
     echo ""
     echo "Username: admin"
     echo "Password: $password"

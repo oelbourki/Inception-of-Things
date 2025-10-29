@@ -69,7 +69,7 @@ fi
 log_info "Starting port-forward for ArgoCD..."
 log_info "Cluster: $CLUSTER_NAME"
 log_info "Namespace: $ARGOCD_NAMESPACE"
-log_info "Port: $ARGOCD_PORT -> 443"
+log_info "Port: $ARGOCD_PORT -> 80 (HTTP)"
 echo ""
 
 # Get password
@@ -84,7 +84,7 @@ echo ""
 echo "Port-forward is running..."
 echo ""
 echo "Access ArgoCD UI:"
-echo "  URL: https://localhost:${ARGOCD_PORT}"
+echo "  URL: http://localhost:${ARGOCD_PORT} (HTTP - insecure mode)"
 echo ""
 echo "Credentials:"
 echo "  Username: admin"
@@ -98,6 +98,6 @@ echo "Press Ctrl+C to stop port-forward"
 echo "=========================================="
 echo ""
 
-# Start port-forward
-kubectl port-forward service/argocd-server -n "$ARGOCD_NAMESPACE" "${ARGOCD_PORT}:443"
+# Start port-forward (use port 80 for HTTP since we enabled insecure mode)
+kubectl port-forward service/argocd-server -n "$ARGOCD_NAMESPACE" "${ARGOCD_PORT}:80"
 

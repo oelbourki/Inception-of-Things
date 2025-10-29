@@ -34,7 +34,8 @@ p3-restructure/
 │   └── dev.sh           # Development app deployment
 ├── manifests/         # Kubernetes manifests
 │   ├── argocd/        # ArgoCD configuration
-│   │   └── namespace.yaml
+│   │   ├── namespace.yaml
+│   │   └── service-patch.yaml  # LoadBalancer service config
 │   └── dev/           # Development app configuration
 │       ├── namespace.yaml
 │       └── app.yaml
@@ -123,11 +124,12 @@ Edit `.env` file to customize:
 
 ## Accessing ArgoCD
 
-After deployment:
-- **Port Forward**: Run `kubectl port-forward service/argocd-server -n argocd 8081:443` in a separate terminal
-- **ArgoCD UI**: https://localhost:8081 (port 8081 to avoid conflicts with kubectl)
+After deployment, ArgoCD is directly accessible via LoadBalancer service (configured in YAML):
+- **ArgoCD UI**: http://localhost:8081/ (HTTP, insecure mode enabled - automatically exposed via k3d Ingress)
 - **Login**: admin
 - **Password**: Retrieved via `make argocd-info`
+
+**Note**: No port-forward needed! The service is configured as `ClusterIP` type and exposed via Ingress (Traefik) in `manifests/argocd/ingress.yaml`. k3d maps port 8081 to the ingress controller via port mapping `8081:80@loadbalancer`. Insecure mode is enabled for easy local HTTP access. Access directly at `http://localhost:8081/`.
 
 ## GitOps Workflow
 
