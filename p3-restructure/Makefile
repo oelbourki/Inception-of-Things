@@ -35,7 +35,7 @@ DEV_NAMESPACE ?= dev
 UNAME_S := $(shell uname -s)
 
 # Phony targets
-.PHONY: help all up down clean fclean cleanup-full cleanup-ns-nodes status argocd-info argocd-port-forward argocd-port-forward-bg logs check-env print-header
+.PHONY: help all up down clean fclean cleanup-full cleanup-ns-nodes status argocd-info argocd-port-forward argocd-port-forward-bg patch-wil-service logs check-env print-header
 
 # Default target
 .DEFAULT_GOAL := help
@@ -58,6 +58,7 @@ help: print-header
 	@echo "    $(BLU)argocd-info$(RST)          Show ArgoCD access information"
 	@echo "    $(BLU)argocd-port-forward$(RST)  Start ArgoCD port-forward (8081:443) - foreground"
 	@echo "    $(BLU)argocd-port-forward-bg$(RST)  Start ArgoCD port-forward in background"
+	@echo "    $(BLU)patch-wil-service$(RST)    Patch Wil app service to LoadBalancer (for http://localhost:8888)"
 	@echo ""
 	@echo "$(GRN)  Status:$(RST)"
 	@echo "    $(BLU)status$(RST)       Show cluster and application status"
@@ -216,6 +217,11 @@ argocd-port-forward-bg:
 	else \
 		echo "$(RED)✗ Cluster not running$(RST)"; \
 	fi
+
+# Patch Wil app service to LoadBalancer for direct access
+patch-wil-service:
+	@echo "$(YELLOW)[INFO] Patching Wil app service to LoadBalancer...$(RST)"
+	@./scripts/patch-wil-service.sh
 
 # View application logs
 logs:

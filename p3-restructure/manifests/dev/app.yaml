@@ -11,7 +11,7 @@ spec:
   source:
     repoURL: https://github.com/oelbourki/wil-playground-argocd
     targetRevision: HEAD
-    path: .
+    path: manifests
   destination:
     server: https://kubernetes.default.svc
     namespace: dev
