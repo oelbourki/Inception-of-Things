@@ -1,0 +1,24 @@
+# Environment files
+.env
+
+# Shared resources
+shared/kubeconfig
+shared/*.log
+
+# K3D
+.k3d/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Temporary files
+*.tmp
+*.temp
+
