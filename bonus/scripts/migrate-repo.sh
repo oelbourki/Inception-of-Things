@@ -102,8 +102,8 @@ log_info "Checking GitLab connectivity..."
 if ! curl -s -o /dev/null -w "%{http_code}" "http://$GITLAB_DOMAIN" | grep -q "200\|301\|302"; then
     log_warning "GitLab not accessible via $GITLAB_DOMAIN"
     log_info "Please ensure port-forward is running: make gitlab-port-forward"
-    log_info "Or access GitLab at: http://localhost (if port-forward on 80)"
-    GITLAB_URL="http://localhost"
+    log_info "Or access GitLab at: http://localhost:8080 (if port-forward on 8080)"
+    GITLAB_URL="http://localhost:8080"
 fi
 
 # Create repository in GitLab automatically via API
@@ -245,7 +245,7 @@ log_info "Preparing GitLab repository..."
 GITLAB_REPO_URL="http://$GITLAB_DOMAIN/root/$REPO_NAME.git"
 if [ "$GITLAB_URL" != "http://$GITLAB_DOMAIN" ]; then
     # Use localhost if port-forward is on different port
-    GITLAB_REPO_URL="http://localhost/root/$REPO_NAME.git"
+    GITLAB_REPO_URL="http://localhost:8080/root/$REPO_NAME.git"
 fi
 
 # Try to clone first (if repository exists)

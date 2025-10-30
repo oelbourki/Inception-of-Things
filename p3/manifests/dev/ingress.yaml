@@ -17,5 +17,5 @@ spec:
           service:
             name: svc-wil
             port:
-              number: 8080
+              number: 8888
 

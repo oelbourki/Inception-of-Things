@@ -34,7 +34,7 @@ GITLAB_DOMAIN ?= gitlab.k3d.gitlab.com
 UNAME_S := $(shell uname -s)
 
 # Phony targets
-.PHONY: help all up down clean fclean status gitlab-info logs check-env check-p3 print-header gitlab-port-forward migrate-repo
+.PHONY: help all up down clean fclean status gitlab-info logs check-env check-p3 print-header gitlab-port-forward migrate-repo configure-argocd-repo
 
 # Default target
 .DEFAULT_GOAL := help
@@ -51,8 +51,9 @@ help: print-header
 	@echo ""
 	@echo "$(GRN)  GitLab:$(RST)"
 	@echo "    $(BLU)gitlab-info$(RST)           Show GitLab access information"
-	@echo "    $(BLU)gitlab-port-forward$(RST)   Start GitLab port-forward"
+	@echo "    $(BLU)gitlab-port-forward$(RST)   Start GitLab port-forward (optional)"
 	@echo "    $(BLU)migrate-repo$(RST)          Migrate repository from GitHub to GitLab"
+	@echo "    $(BLU)configure-argocd-repo$(RST) Configure ArgoCD access to private GitLab repos"
 	@echo ""
 	@echo "$(GRN)  Status:$(RST)"
 	@echo "    $(BLU)status$(RST)                Show GitLab and ArgoCD status"
@@ -98,12 +99,12 @@ check-p3:
 	@echo "$(YELLOW)[INFO] Checking Part 3 (ArgoCD)...$(RST)"
 	@if ! k3d cluster list 2>/dev/null | grep -q "$(CLUSTER_NAME)"; then \
 		echo "$(RED)[ERROR] K3D cluster '$(CLUSTER_NAME)' not found$(RST)"; \
-		echo "$(YELLOW)Please run Part 3 setup first: cd p3-restructure && make up$(RST)"; \
+		echo "$(YELLOW)Please run Part 3 setup first: cd p3 && make up$(RST) CLUSTER_NAME: $(CLUSTER_NAME)"; \
 		exit 1; \
 	fi
 	@if ! kubectl get namespace $(ARGOCD_NAMESPACE) >/dev/null 2>&1; then \
 		echo "$(RED)[ERROR] ArgoCD namespace not found$(RST)"; \
-		echo "$(YELLOW)Please run Part 3 setup first: cd p3-restructure && make up$(RST)"; \
+		echo "$(YELLOW)Please run Part 3 setup first: cd p3 && make up$(RST) NAMESPACE: $(ARGOCD_NAMESPACE)"; \
 		exit 1; \
 	fi
 	@echo "$(GRN)[SUCCESS] Part 3 is ready$(RST)"
@@ -127,13 +128,13 @@ endif
 	@echo "$(YELLOW)━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━$(RST)"
 	@echo "$(YELLOW)To access GitLab:$(RST)"
 	@echo "$(BLU)  Run 'make gitlab-info' to get access information$(RST)"
-	@echo "$(BLU)  Run 'make gitlab-port-forward' to start port-forward$(RST)"
+	@echo "$(BLU)  Direct access via Ingress: http://$(GITLAB_DOMAIN):8181$(RST)"
 	@echo "$(YELLOW)━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━$(RST)"
 
 # Stop and clean up GitLab
 down:
 	@echo "$(YELLOW)[INFO] Uninstalling GitLab...$(RST)"
-	@if [ -n "$$(helm list -n $(GITLAB_NAMESPACE) 2>/dev/null | grep gitlab)"; then \
+	@if [ -n "$$ (helm list -n $(GITLAB_NAMESPACE) 2>/dev/null | grep gitlab)" ]; then \
 		helm uninstall gitlab -n $(GITLAB_NAMESPACE) 2>/dev/null || true; \
 		echo "$(GRN)[SUCCESS] GitLab uninstalled$(RST)"; \
 	else \
@@ -173,9 +174,8 @@ gitlab-info:
 	@if k3d cluster list 2>/dev/null | grep -q "$(CLUSTER_NAME)"; then \
 		export KUBECONFIG=$$(k3d kubeconfig write $(CLUSTER_NAME) 2>/dev/null); \
 		if kubectl get namespace $(GITLAB_NAMESPACE) >/dev/null 2>&1; then \
-			echo "To access GitLab UI:"; \
-			echo "  1. Run: make gitlab-port-forward"; \
-			echo "  2. Open: http://$(GITLAB_DOMAIN) or http://localhost"; \
+			echo "Open: http://$(GITLAB_DOMAIN):8181"; \
+			echo "(ensure /etc/hosts has '127.0.0.1 $(GITLAB_DOMAIN)')"; \
 			echo ""; \
 			echo "Login: root"; \
 			password=$$(kubectl get secret gitlab-gitlab-initial-root-password -n $(GITLAB_NAMESPACE) -o jsonpath="{.data.password}" 2>/dev/null | base64 -d 2>/dev/null || echo ""); \
@@ -222,6 +222,29 @@ gitlab-port-forward:
 migrate-repo: check-p3
 	@echo "$(YELLOW)[INFO] Migrating repository from GitHub to GitLab...$(RST)"
 	@./scripts/migrate-repo.sh
+
+# Configure ArgoCD to authenticate against the in-cluster GitLab (for private repos)
+configure-argocd-repo: check-p3
+	@echo "$(YELLOW)[INFO] Configuring ArgoCD repository credentials for GitLab (repo-specific)...$(RST)"
+	@export KUBECONFIG=$$(k3d kubeconfig write $(CLUSTER_NAME) 2>/dev/null); \
+	if ! kubectl get namespace $(GITLAB_NAMESPACE) >/dev/null 2>&1; then \
+		echo "$(RED)[ERROR] GitLab namespace '$(GITLAB_NAMESPACE)' not found$(RST)"; exit 1; \
+	fi; \
+	PASS=$$(kubectl -n $(GITLAB_NAMESPACE) get secret gitlab-gitlab-initial-root-password -o jsonpath='{.data.password}' 2>/dev/null | base64 -d 2>/dev/null || echo ""); \
+	if [ -z "$$PASS" ]; then \
+		echo "$(RED)[ERROR] Could not retrieve GitLab root password$(RST)"; exit 1; \
+	fi; \
+	kubectl -n $(ARGOCD_NAMESPACE) delete secret gitlab-repo-credentials --ignore-not-found; \
+	kubectl create secret generic gitlab-repo-credentials \
+	  --from-literal=type=git \
+	  --from-literal=url=http://gitlab-webservice-default.gitlab.svc:8181/root/wil-playground-argocd.git \
+	  --from-literal=username=root \
+	  --from-literal=password="$$PASS" \
+	  --dry-run=client -o yaml \
+	| kubectl label --local -f - argocd.argoproj.io/secret-type=repository -o yaml \
+	| kubectl apply -n $(ARGOCD_NAMESPACE) -f -; \
+	kubectl -n $(ARGOCD_NAMESPACE) annotate application wil-playground-app argocd.argoproj.io/refresh=hard --overwrite || true; \
+	echo "$(GRN)[SUCCESS] ArgoCD repo credential updated for private repo$(RST)"
 
 # View GitLab logs
 logs:

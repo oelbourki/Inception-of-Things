@@ -21,7 +21,7 @@ make down
 ## Project Structure
 
 ```
-p3-restructure/
+p3/
 ├── README.md           # This file
 ├── Makefile           # Build automation
 ├── setup.sh           # Initial setup script

@@ -25,7 +25,7 @@ endif
 # Default values - use current user if not set in .env
 USERNAME ?= $(shell whoami)
 CLUSTER_NAME ?= $(shell whoami)
-K3D_PORT ?= 80:80@loadbalancer 8081:80@loadbalancer 8080:80@loadbalancer 8888:8888@loadbalancer
+K3D_PORT ?= 80:80@loadbalancer 8081:80@loadbalancer 8181:80@loadbalancer 8888:8888@loadbalancer
 K3D_SERVERS ?= 1
 K3D_AGENTS ?= 3
 ARGOCD_NAMESPACE ?= argocd

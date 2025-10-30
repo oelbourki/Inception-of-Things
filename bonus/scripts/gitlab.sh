@@ -158,10 +158,9 @@ log_info "Creating Ingress for GitLab..."
 if [ -f "$PROJECT_ROOT/manifests/gitlab/ingress.yaml" ]; then
     kubectl apply -f "$PROJECT_ROOT/manifests/gitlab/ingress.yaml"
     log_success "GitLab Ingress created"
-    log_info "GitLab access via port-forward: http://localhost (port 80, started automatically)"
-    log_info "GitLab access via Ingress: http://$GITLAB_DOMAIN:8080 (requires k3d port mapping 8080:80@loadbalancer)"
+    log_info "GitLab access via Ingress: http://$GITLAB_DOMAIN:8181 (requires k3d port mapping 8181:80@loadbalancer)"
 else
-    log_warning "Ingress manifest not found, GitLab will only be accessible via port-forward"
+    log_warning "Ingress manifest not found, GitLab will only be accessible via configured Services"
 fi
 
 # Get and display GitLab credentials
@@ -178,31 +177,11 @@ if [ -n "$password" ]; then
     echo "Login: root"
     echo "Password: $password"
     echo ""
-    echo "Access options:"
-    echo "  1. Via Port-Forward: http://localhost (automatically started)"
-    echo "  2. Via Ingress: http://$GITLAB_DOMAIN:8080"
+    echo "Access:"
+    echo "  http://$GITLAB_DOMAIN:8181"
+    echo "  (ensure host mapping 8181:80@loadbalancer is set)"
     echo "=========================================="
     echo ""
-    
-    # Save password to temp file for migrate script
-    echo "GITLAB_PASSWORD=$password" > "$PROJECT_ROOT/.gitlab_password" 2>/dev/null || true
-    
-    # Start port-forward automatically (like the working script)
-    log_info "Starting GitLab port-forward in background..."
-    if pgrep -f "kubectl.*port-forward.*gitlab-webservice.*80:8181" > /dev/null; then
-        log_success "Port-forward is already running"
-    else
-        nohup kubectl port-forward svc/gitlab-webservice-default -n "$GITLAB_NAMESPACE" 80:8181 > /dev/null 2>&1 &
-        sleep 2
-        if pgrep -f "kubectl.*port-forward.*gitlab-webservice.*80:8181" > /dev/null; then
-            log_success "Port-forward started automatically ✓"
-            log_info "GitLab is accessible at: http://localhost"
-            log_info "To stop port-forward: pkill -f 'kubectl.*port-forward.*gitlab-webservice.*80:8181'"
-        else
-            log_warning "Failed to start port-forward automatically"
-            log_info "Start manually with: make gitlab-port-forward"
-        fi
-    fi
 else
     log_warning "Could not retrieve GitLab password"
     log_info "You can get it manually with:"

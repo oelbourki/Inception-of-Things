@@ -17,7 +17,7 @@ This bonus extends Part 3 by adding **GitLab** as a local Git repository, replac
 
 ```bash
 # 1. Make sure Part 3 is running
-cd ../p3-restructure
+cd ../p3
 make up
 
 # 2. Setup bonus environment
