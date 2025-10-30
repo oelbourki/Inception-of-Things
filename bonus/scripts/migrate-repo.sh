@@ -131,9 +131,25 @@ CREATE_BODY=$(echo "$CREATE_RESPONSE" | head -n -1)
 
 # Check if repository already exists or was created successfully
 if [ "$HTTP_CODE" = "201" ]; then
-    log_success "Repository created successfully in GitLab"
+    log_success "Repository created successfully in GitLab as PUBLIC"
 elif [ "$HTTP_CODE" = "400" ] && echo "$CREATE_BODY" | grep -qi "already exists\|has already been taken"; then
-    log_success "Repository already exists in GitLab, continuing..."
+    log_success "Repository already exists in GitLab"
+    log_info "Ensuring repository is PUBLIC..."
+    # Try to update visibility to public
+    UPDATE_RESPONSE=$(curl -s -w "\n%{http_code}" -X PUT "$GITLAB_API_URL/projects/root%2F$REPO_NAME" \
+      -H "PRIVATE-TOKEN: $GITLAB_PASSWORD" \
+      -H "Content-Type: application/json" \
+      -d '{"visibility":"public"}' 2>/dev/null || echo -e "\n000")
+    UPDATE_CODE=$(echo "$UPDATE_RESPONSE" | tail -1)
+    if [ "$UPDATE_CODE" = "200" ]; then
+        log_success "Repository is now PUBLIC"
+    else
+        # Try with basic auth
+        curl -s -X PUT "$GITLAB_API_URL/projects/root%2F$REPO_NAME" \
+          -u "root:$GITLAB_PASSWORD" \
+          -H "Content-Type: application/json" \
+          -d '{"visibility":"public"}' >/dev/null 2>&1 && log_success "Repository is now PUBLIC" || log_warning "Could not update visibility (may already be public)"
+    fi
 elif [ "$HTTP_CODE" = "401" ] || [ "$HTTP_CODE" = "403" ]; then
     # Try with HTTP basic auth (username:password)
     log_info "Trying HTTP basic authentication..."
@@ -150,9 +166,15 @@ elif [ "$HTTP_CODE" = "401" ] || [ "$HTTP_CODE" = "403" ]; then
     CREATE_BODY=$(echo "$CREATE_RESPONSE" | head -n -1)
     
     if [ "$HTTP_CODE" = "201" ]; then
-        log_success "Repository created successfully in GitLab"
+        log_success "Repository created successfully in GitLab as PUBLIC"
     elif [ "$HTTP_CODE" = "400" ] && echo "$CREATE_BODY" | grep -qi "already exists\|has already been taken"; then
-        log_success "Repository already exists in GitLab, continuing..."
+        log_success "Repository already exists in GitLab"
+        log_info "Ensuring repository is PUBLIC..."
+        # Try to update visibility to public
+        curl -s -X PUT "$GITLAB_API_URL/projects/root%2F$REPO_NAME" \
+          -u "root:$GITLAB_PASSWORD" \
+          -H "Content-Type: application/json" \
+          -d '{"visibility":"public"}' >/dev/null 2>&1 && log_success "Repository is now PUBLIC" || log_warning "Could not update visibility (may already be public)"
     else
         log_warning "Auto-creation via API failed (HTTP $HTTP_CODE), checking if repository exists..."
         # Check if repository already exists
@@ -160,7 +182,13 @@ elif [ "$HTTP_CODE" = "401" ] || [ "$HTTP_CODE" = "403" ]; then
           -u "root:$GITLAB_PASSWORD" 2>/dev/null || echo -e "\n000")
         CHECK_CODE=$(echo "$CHECK_RESPONSE" | tail -1)
         if [ "$CHECK_CODE" = "200" ]; then
-            log_success "Repository exists in GitLab, continuing..."
+            log_success "Repository exists in GitLab"
+            log_info "Ensuring repository is PUBLIC..."
+            # Try to make it public
+            curl -s -X PUT "$GITLAB_API_URL/projects/root%2F$REPO_NAME" \
+              -u "root:$GITLAB_PASSWORD" \
+              -H "Content-Type: application/json" \
+              -d '{"visibility":"public"}' >/dev/null 2>&1 && log_success "Repository is now PUBLIC" || log_warning "Could not update visibility"
         else
             log_error "Repository does not exist and could not be created automatically"
             log_info "Falling back to manual creation..."
@@ -180,7 +208,17 @@ else
       -H "PRIVATE-TOKEN: $GITLAB_PASSWORD" 2>/dev/null || echo -e "\n000")
     CHECK_CODE=$(echo "$CHECK_RESPONSE" | tail -1)
     if [ "$CHECK_CODE" = "200" ]; then
-        log_success "Repository exists in GitLab, continuing..."
+        log_success "Repository exists in GitLab"
+        log_info "Ensuring repository is PUBLIC..."
+        # Try to make it public
+        curl -s -X PUT "$GITLAB_API_URL/projects/root%2F$REPO_NAME" \
+          -H "PRIVATE-TOKEN: $GITLAB_PASSWORD" \
+          -H "Content-Type: application/json" \
+          -d '{"visibility":"public"}' >/dev/null 2>&1 || \
+        curl -s -X PUT "$GITLAB_API_URL/projects/root%2F$REPO_NAME" \
+          -u "root:$GITLAB_PASSWORD" \
+          -H "Content-Type: application/json" \
+          -d '{"visibility":"public"}' >/dev/null 2>&1 && log_success "Repository is now PUBLIC" || log_warning "Could not update visibility"
     elif [ "$HTTP_CODE" != "201" ]; then
         log_warning "Repository creation returned HTTP $HTTP_CODE"
         log_info "If repository doesn't exist, you may need to create it manually:"
