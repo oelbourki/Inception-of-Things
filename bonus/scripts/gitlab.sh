@@ -84,69 +84,82 @@ HOSTS_FILE="/etc/hosts"
 if grep -q "$GITLAB_DOMAIN" "$HOSTS_FILE" 2>/dev/null; then
     log_success "Host entry already exists in $HOSTS_FILE"
 else
-    log_info "Adding host entry to $HOSTS_FILE..."
+    log_info "Adding host entry to $HOSTS_FILE automatically..."
     if [[ "$OSTYPE" == "linux-gnu"* ]]; then
         echo "$HOST_ENTRY" | sudo tee -a "$HOSTS_FILE" > /dev/null
+        log_success "Host entry added automatically"
+    elif [[ "$OSTYPE" == "darwin"* ]]; then
+        # macOS - try to add automatically with sudo
+        if echo "$HOST_ENTRY" | sudo tee -a "$HOSTS_FILE" > /dev/null 2>&1; then
+            log_success "Host entry added automatically"
+        else
+            log_warning "Could not add host entry automatically (sudo may require password)"
+            echo "Please add this line to $HOSTS_FILE manually:"
+            echo "  $HOST_ENTRY"
+        fi
     else
+        log_warning "Unknown OS type, cannot automatically add host entry"
         echo "Please add this line to $HOSTS_FILE manually:"
         echo "  $HOST_ENTRY"
-        log_warning "On macOS, you may need to add the host entry manually"
     fi
-    log_success "Host entry added"
+fi
+
+# Verify the entry was added
+if grep -q "$GITLAB_DOMAIN" "$HOSTS_FILE" 2>/dev/null; then
+    log_success "GitLab domain configured: $GITLAB_DOMAIN → 127.0.0.1"
+else
+    log_warning "Host entry verification failed. GitLab may not be accessible via $GITLAB_DOMAIN"
 fi
 
 # Check if GitLab is already installed
 if helm list -n "$GITLAB_NAMESPACE" 2>/dev/null | grep -q "gitlab"; then
     log_warning "GitLab is already installed"
-    read -p "Do you want to reinstall? (y/N): " -n 1 -r
-    echo
-    if [[ $REPLY =~ ^[Yy]$ ]]; then
-        log_info "Uninstalling existing GitLab..."
-        helm uninstall gitlab -n "$GITLAB_NAMESPACE" 2>/dev/null || true
-        sleep 5
-    else
-        log_info "Skipping GitLab installation"
-        exit 0
-    fi
+    log_info "Skipping GitLab installation (already installed)"
+    log_info "If you need to reinstall, run: helm uninstall gitlab -n $GITLAB_NAMESPACE"
+    INSTALLED=true
+else
+    INSTALLED=false
 fi
 
-# Add GitLab Helm repository
-log_info "Adding GitLab Helm repository..."
-helm repo add gitlab https://charts.gitlab.io/ 2>/dev/null || log_warning "Repository may already exist"
-helm repo update
-log_success "Helm repository configured"
+# Install GitLab if not already installed
+if [ "$INSTALLED" = false ]; then
+    # Add GitLab Helm repository
+    log_info "Adding GitLab Helm repository..."
+    helm repo add gitlab https://charts.gitlab.io/ 2>/dev/null || log_warning "Repository may already exist"
+    helm repo update
+    log_success "Helm repository configured"
 
-# Install GitLab
-log_info "Installing GitLab (this will take 15-20 minutes)..."
-log_info "Using minimal configuration for local development..."
+    # Install GitLab
+    log_info "Installing GitLab (this will take 15-20 minutes)..."
+    log_info "Using minimal configuration for local development..."
 
-helm upgrade --install gitlab gitlab/gitlab \
-  -n "$GITLAB_NAMESPACE" \
-  -f https://gitlab.com/gitlab-org/charts/gitlab/raw/master/examples/values-minikube-minimum.yaml \
-  --set global.hosts.domain=k3d.gitlab.com \
-  --set global.hosts.externalIP=0.0.0.0 \
-  --set global.hosts.https=false \
-  --timeout 600s
+    helm upgrade --install gitlab gitlab/gitlab \
+      -n "$GITLAB_NAMESPACE" \
+      -f https://gitlab.com/gitlab-org/charts/gitlab/raw/master/examples/values-minikube-minimum.yaml \
+      --set global.hosts.domain=k3d.gitlab.com \
+      --set global.hosts.externalIP=0.0.0.0 \
+      --set global.hosts.https=false \
+      --timeout 600s
 
-log_success "GitLab installation started"
+    log_success "GitLab installation started"
 
-# Wait for GitLab web service to be ready
-log_info "Waiting for GitLab to be ready (this may take 15-20 minutes)..."
-log_info "You can monitor progress with: kubectl get pods -n $GITLAB_NAMESPACE"
+    # Wait for GitLab web service to be ready
+    log_info "Waiting for GitLab to be ready (this may take 15-20 minutes)..."
+    log_info "You can monitor progress with: kubectl get pods -n $GITLAB_NAMESPACE"
 
-kubectl wait --for=condition=ready --timeout=1200s pod -l app=webservice -n "$GITLAB_NAMESPACE" || {
-    log_warning "GitLab may still be initializing. Check pods with: kubectl get pods -n $GITLAB_NAMESPACE"
-}
-
-log_success "GitLab is ready!"
+    kubectl wait --for=condition=ready --timeout=1200s pod -l app=webservice -n "$GITLAB_NAMESPACE" || {
+        log_warning "GitLab may still be initializing. Check pods with: kubectl get pods -n $GITLAB_NAMESPACE"
+    }
+    log_success "GitLab is ready!"
+fi
 
 # Create Ingress for GitLab (optional - for direct access via k3d port mapping)
 log_info "Creating Ingress for GitLab..."
 if [ -f "$PROJECT_ROOT/manifests/gitlab/ingress.yaml" ]; then
     kubectl apply -f "$PROJECT_ROOT/manifests/gitlab/ingress.yaml"
     log_success "GitLab Ingress created"
-    log_info "Note: GitLab can be accessed via port-forward on localhost:8080"
-    log_info "To use Ingress directly, you need to add port 8080:80@loadbalancer to k3d cluster"
+    log_info "GitLab access via port-forward: http://localhost (port 80, started automatically)"
+    log_info "GitLab access via Ingress: http://$GITLAB_DOMAIN:8080 (requires k3d port mapping 8080:80@loadbalancer)"
 else
     log_warning "Ingress manifest not found, GitLab will only be accessible via port-forward"
 fi
@@ -162,19 +175,34 @@ if [ -n "$password" ]; then
     echo "=========================================="
     echo "GitLab Access Information:"
     echo ""
-    echo "URL: http://$GITLAB_DOMAIN (after port-forward)"
     echo "Login: root"
     echo "Password: $password"
     echo ""
-    echo "To start port-forward:"
-    echo "  make gitlab-port-forward"
-    echo "  or"
-    echo "  kubectl port-forward svc/gitlab-webservice-default -n $GITLAB_NAMESPACE 8080:8181"
+    echo "Access options:"
+    echo "  1. Via Port-Forward: http://localhost (automatically started)"
+    echo "  2. Via Ingress: http://$GITLAB_DOMAIN:8080"
     echo "=========================================="
     echo ""
     
     # Save password to temp file for migrate script
     echo "GITLAB_PASSWORD=$password" > "$PROJECT_ROOT/.gitlab_password" 2>/dev/null || true
+    
+    # Start port-forward automatically (like the working script)
+    log_info "Starting GitLab port-forward in background..."
+    if pgrep -f "kubectl.*port-forward.*gitlab-webservice.*80:8181" > /dev/null; then
+        log_success "Port-forward is already running"
+    else
+        nohup kubectl port-forward svc/gitlab-webservice-default -n "$GITLAB_NAMESPACE" 80:8181 > /dev/null 2>&1 &
+        sleep 2
+        if pgrep -f "kubectl.*port-forward.*gitlab-webservice.*80:8181" > /dev/null; then
+            log_success "Port-forward started automatically ✓"
+            log_info "GitLab is accessible at: http://localhost"
+            log_info "To stop port-forward: pkill -f 'kubectl.*port-forward.*gitlab-webservice.*80:8181'"
+        else
+            log_warning "Failed to start port-forward automatically"
+            log_info "Start manually with: make gitlab-port-forward"
+        fi
+    fi
 else
     log_warning "Could not retrieve GitLab password"
     log_info "You can get it manually with:"

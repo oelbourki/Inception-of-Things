@@ -58,6 +58,7 @@ help: print-header
 	@echo "    $(BLU)status$(RST)                Show GitLab and ArgoCD status"
 	@echo "    $(BLU)logs$(RST)                  View GitLab logs"
 	@echo "    $(BLU)check-env$(RST)             Validate environment and prerequisites"
+	@echo "    $(BLU)check-p3$(RST)              Check if Part 3 (ArgoCD) is running"
 	@echo ""
 	@echo "$(GRN)  Info:$(RST)"
 	@echo "    $(BLU)help$(RST)                  Show this help message"
@@ -174,7 +175,7 @@ gitlab-info:
 		if kubectl get namespace $(GITLAB_NAMESPACE) >/dev/null 2>&1; then \
 			echo "To access GitLab UI:"; \
 			echo "  1. Run: make gitlab-port-forward"; \
-			echo "  2. Open: http://$(GITLAB_DOMAIN) or http://localhost:8080"; \
+			echo "  2. Open: http://$(GITLAB_DOMAIN) or http://localhost"; \
 			echo ""; \
 			echo "Login: root"; \
 			password=$$(kubectl get secret gitlab-gitlab-initial-root-password -n $(GITLAB_NAMESPACE) -o jsonpath="{.data.password}" 2>/dev/null | base64 -d 2>/dev/null || echo ""); \
@@ -199,16 +200,16 @@ gitlab-port-forward:
 	@echo "$(YELLOW)[INFO] Starting GitLab port-forward...$(RST)"
 	@if k3d cluster list 2>/dev/null | grep -q "$(CLUSTER_NAME)"; then \
 		export KUBECONFIG=$$(k3d kubeconfig write $(CLUSTER_NAME) 2>/dev/null); \
-		if pgrep -f "kubectl.*port-forward.*gitlab-webservice.*8080" > /dev/null; then \
+		if pgrep -f "kubectl.*port-forward.*gitlab-webservice.*80:8181" > /dev/null; then \
 			echo "$(GRN)Port-forward is already running$(RST)"; \
 		else \
-			nohup kubectl port-forward svc/gitlab-webservice-default -n $(GITLAB_NAMESPACE) 8080:8181 > /dev/null 2>&1 & \
+			nohup kubectl port-forward svc/gitlab-webservice-default -n $(GITLAB_NAMESPACE) 80:8181 > /dev/null 2>&1 & \
 			sleep 2; \
-			if pgrep -f "kubectl.*port-forward.*gitlab-webservice.*8080" > /dev/null; then \
+			if pgrep -f "kubectl.*port-forward.*gitlab-webservice.*80:8181" > /dev/null; then \
 				echo "$(GRN)✓ Port-forward started in background$(RST)"; \
-				echo "$(YELLOW)Access GitLab at: http://localhost:8080 (port-forward)$(RST)"; \
+				echo "$(YELLOW)Access GitLab at: http://localhost (port-forward)$(RST)"; \
 				echo "$(YELLOW)Note: http://$(GITLAB_DOMAIN) requires Ingress + k3d port mapping$(RST)"; \
-				echo "$(YELLOW)To stop: pkill -f 'kubectl.*port-forward.*gitlab-webservice.*8080'$(RST)"; \
+				echo "$(YELLOW)To stop: pkill -f 'kubectl.*port-forward.*gitlab-webservice.*80:8181'$(RST)"; \
 			else \
 				echo "$(RED)✗ Failed to start port-forward$(RST)"; \
 			fi; \

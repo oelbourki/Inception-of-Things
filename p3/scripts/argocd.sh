@@ -144,7 +144,7 @@ if [ -n "$password" ]; then
     echo "ArgoCD is exposed directly via Ingress on port 8081:"
     echo "  URL: http://localhost:8081/ (HTTP - insecure mode enabled)"
     echo ""
-    echo "No port-forward needed! (or use 'make argocd-port-forward' if direct access doesn't work)"
+    echo "No port-forward needed!"
     echo ""
     echo "Username: admin"
     echo "Password: $password"

@@ -25,7 +25,7 @@ endif
 # Default values - use current user if not set in .env
 USERNAME ?= $(shell whoami)
 CLUSTER_NAME ?= $(shell whoami)
-K3D_PORT ?= 80:80@loadbalancer 8081:443@loadbalancer 8888:8888@loadbalancer
+K3D_PORT ?= 80:80@loadbalancer 8081:80@loadbalancer 8080:80@loadbalancer 8888:8888@loadbalancer
 K3D_SERVERS ?= 1
 K3D_AGENTS ?= 3
 ARGOCD_NAMESPACE ?= argocd
@@ -35,7 +35,7 @@ DEV_NAMESPACE ?= dev
 UNAME_S := $(shell uname -s)
 
 # Phony targets
-.PHONY: help all up down clean fclean cleanup-full cleanup-ns-nodes status argocd-info argocd-port-forward argocd-port-forward-bg patch-wil-service logs check-env print-header
+.PHONY: help all up down clean fclean cleanup-full cleanup-ns-nodes status argocd-info logs check-env print-header
 
 # Default target
 .DEFAULT_GOAL := help
@@ -56,9 +56,6 @@ help: print-header
 	@echo ""
 	@echo "$(GRN)  Access:$(RST)"
 	@echo "    $(BLU)argocd-info$(RST)          Show ArgoCD access information"
-	@echo "    $(BLU)argocd-port-forward$(RST)  Start ArgoCD port-forward (8081:443) - foreground"
-	@echo "    $(BLU)argocd-port-forward-bg$(RST)  Start ArgoCD port-forward in background"
-	@echo "    $(BLU)patch-wil-service$(RST)    Patch Wil app service to LoadBalancer (for http://localhost:8888)"
 	@echo ""
 	@echo "$(GRN)  Status:$(RST)"
 	@echo "    $(BLU)status$(RST)       Show cluster and application status"
@@ -191,37 +188,6 @@ argocd-info:
 		echo "$(RED)✗ Cluster not running$(RST)"; \
 	fi
 
-# Start ArgoCD port-forward
-argocd-port-forward:
-	@echo "$(YELLOW)[INFO] Starting ArgoCD port-forward...$(RST)"
-	@./scripts/argocd-port-forward.sh
-
-# Start ArgoCD port-forward in background
-argocd-port-forward-bg:
-	@echo "$(YELLOW)[INFO] Starting ArgoCD port-forward in background...$(RST)"
-	@if k3d cluster list 2>/dev/null | grep -q "$(CLUSTER_NAME)"; then \
-		export KUBECONFIG=$$(k3d kubeconfig write $(CLUSTER_NAME) 2>/dev/null); \
-		if pgrep -f "kubectl.*port-forward.*argocd-server.*8081" > /dev/null; then \
-			echo "$(GRN)Port-forward is already running$(RST)"; \
-		else \
-			nohup kubectl port-forward service/argocd-server -n $(ARGOCD_NAMESPACE) 8081:443 > /dev/null 2>&1 & \
-			sleep 2; \
-			if pgrep -f "kubectl.*port-forward.*argocd-server.*8081" > /dev/null; then \
-				echo "$(GRN)✓ Port-forward started in background$(RST)"; \
-				echo "$(YELLOW)Access ArgoCD at: https://localhost:8081$(RST)"; \
-				echo "$(YELLOW)To stop: pkill -f 'kubectl.*port-forward.*argocd-server.*8081'$(RST)"; \
-			else \
-				echo "$(RED)✗ Failed to start port-forward$(RST)"; \
-			fi; \
-		fi; \
-	else \
-		echo "$(RED)✗ Cluster not running$(RST)"; \
-	fi
-
-# Patch Wil app service to LoadBalancer for direct access
-patch-wil-service:
-	@echo "$(YELLOW)[INFO] Patching Wil app service to LoadBalancer...$(RST)"
-	@./scripts/patch-wil-service.sh
 
 # View application logs
 logs:
