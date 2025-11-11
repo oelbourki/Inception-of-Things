@@ -1,0 +1,21 @@
+# Environment files
+.env
+.gitlab_password
+
+# Temporary files
+*.tmp
+*.log
+git_repo/
+git_*/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+

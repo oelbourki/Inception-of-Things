@@ -136,6 +136,7 @@ if [ "$INSTALLED" = false ]; then
     helm upgrade --install gitlab gitlab/gitlab \
       -n "$GITLAB_NAMESPACE" \
       -f https://gitlab.com/gitlab-org/charts/gitlab/raw/master/examples/values-minikube-minimum.yaml \
+      --set certmanager-issuer.email=gitlab@k3d.local \
       --set global.hosts.domain=k3d.gitlab.com \
       --set global.hosts.externalIP=0.0.0.0 \
       --set global.hosts.https=false \

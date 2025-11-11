@@ -1,0 +1,22 @@
+# Environment files
+.env
+.env.local
+
+# Temporary files
+*.tmp
+*.log
+*.swp
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# GitLab
+shared/
+*.pem
+*.key
+
+# Kubeconfig
+kubeconfig
+*.kubeconfig
