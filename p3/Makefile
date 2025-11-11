@@ -206,9 +206,37 @@ logs:
 # Check environment and prerequisites
 check-env:
 	@echo "$(YELLOW)[INFO] Checking prerequisites...$(RST)"
-	@command -v docker >/dev/null 2>&1 || { echo "$(RED)[ERROR] Docker is not installed$(RST)"; exit 1; }
-	@command -v kubectl >/dev/null 2>&1 || { echo "$(RED)[ERROR] kubectl is not installed$(RST)"; exit 1; }
-	@command -v k3d >/dev/null 2>&1 || { echo "$(RED)[ERROR] k3d is not installed$(RST)"; exit 1; }
-	@command -v curl >/dev/null 2>&1 || { echo "$(RED)[ERROR] curl is not installed$(RST)"; exit 1; }
-	@echo "$(GRN)[SUCCESS] Prerequisites check passed$(RST)"
+	@echo ""
+	@MISSING=0; \
+	if command -v docker >/dev/null 2>&1; then \
+		echo "$(GRN)✓ Docker is installed$(RST)"; \
+	else \
+		echo "$(RED)✗ Docker is not installed$(RST)"; \
+		MISSING=1; \
+	fi; \
+	if command -v kubectl >/dev/null 2>&1; then \
+		echo "$(GRN)✓ kubectl is installed$(RST)"; \
+	else \
+		echo "$(RED)✗ kubectl is not installed$(RST)"; \
+		MISSING=1; \
+	fi; \
+	if command -v k3d >/dev/null 2>&1; then \
+		echo "$(GRN)✓ k3d is installed$(RST)"; \
+	else \
+		echo "$(RED)✗ k3d is not installed$(RST)"; \
+		MISSING=1; \
+	fi; \
+	if command -v curl >/dev/null 2>&1; then \
+		echo "$(GRN)✓ curl is installed$(RST)"; \
+	else \
+		echo "$(RED)✗ curl is not installed$(RST)"; \
+		MISSING=1; \
+	fi; \
+	echo ""; \
+	if [ $$MISSING -eq 0 ]; then \
+		echo "$(GRN)[SUCCESS] All prerequisites are available$(RST)"; \
+	else \
+		echo "$(YELLOW)[WARNING] Some prerequisites are missing$(RST)"; \
+		echo "$(YELLOW)Run 'make up' to install missing prerequisites (requires sudo on Linux)$(RST)"; \
+	fi
 

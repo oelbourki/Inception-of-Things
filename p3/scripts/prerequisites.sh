@@ -71,15 +71,34 @@ log_success "System packages updated"
 
 # Install Docker
 log_info "Installing Docker..."
-check_install "Docker" "docker -v" "
-    apt-get install -y ca-certificates curl gnupg lsb-release &&
-    mkdir -m 0755 -p /etc/apt/keyrings &&
-    curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg &&
-    echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu \$(lsb_release -cs) stable\" | tee /etc/apt/sources.list.d/docker.list > /dev/null &&
-    apt-get update &&
-    apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin &&
-    usermod -aG docker \$USER
-"
+if docker -v &> /dev/null; then
+    log_success "Docker is already installed"
+else
+    log_warning "Docker is not installed. Installing..."
+    apt-get install -y ca-certificates curl gnupg lsb-release
+    mkdir -m 0755 -p /etc/apt/keyrings
+    curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+    apt-get update
+    apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin
+    log_success "Docker has been successfully installed"
+fi
+
+# Add user to docker group (get actual username from environment or whoami)
+ACTUAL_USER=${SUDO_USER:-$USER}
+if [ -z "$ACTUAL_USER" ] || [ "$ACTUAL_USER" = "root" ]; then
+    ACTUAL_USER=$(who | awk 'NR==1{print $1}' || echo "vagrant")
+fi
+
+log_info "Configuring Docker permissions for user: $ACTUAL_USER"
+if groups "$ACTUAL_USER" 2>/dev/null | grep -q "\bdocker\b"; then
+    log_success "User $ACTUAL_USER is already in docker group"
+else
+    log_info "Adding user $ACTUAL_USER to docker group..."
+    usermod -aG docker "$ACTUAL_USER"
+    log_success "User $ACTUAL_USER added to docker group"
+    log_warning "Note: You may need to log out and back in, or run 'newgrp docker' for changes to take effect"
+fi
 
 # Install curl
 check_install "curl" "curl --version" "apt-get install -y curl"
@@ -112,5 +131,44 @@ else
     fi
 fi
 
+# Add KUBECONFIG setup to bashrc for persistence
+log_info "Configuring kubectl environment..."
+BASH_RC="$HOME/.bashrc"
+if [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != "root" ]; then
+    BASH_RC="/home/$SUDO_USER/.bashrc"
+fi
+
+# Add KUBECONFIG helper function to bashrc if not already present
+if ! grep -q "k3d kubeconfig write" "$BASH_RC" 2>/dev/null; then
+    cat >> "$BASH_RC" << 'EOF'
+
+# K3D KUBECONFIG helper - auto-set KUBECONFIG for k3d clusters
+if command -v k3d &> /dev/null; then
+    # Function to set KUBECONFIG for k3d cluster
+    k3d-set-config() {
+        local cluster_name=${1:-$(whoami)}
+        export KUBECONFIG=$(k3d kubeconfig write "$cluster_name" 2>/dev/null)
+        if [ -n "$KUBECONFIG" ] && [ -f "$KUBECONFIG" ]; then
+            echo "KUBECONFIG set to: $KUBECONFIG"
+            kubectl config use-context "k3d-$cluster_name" 2>/dev/null || true
+        else
+            echo "Error: Cluster '$cluster_name' not found. Run 'k3d cluster list' to see available clusters."
+        fi
+    }
+    
+    # Auto-set KUBECONFIG if cluster exists (optional - comment out if not desired)
+    # CLUSTER_NAME=$(whoami)
+    # if k3d cluster list 2>/dev/null | grep -q "$CLUSTER_NAME"; then
+    #     export KUBECONFIG=$(k3d kubeconfig write "$CLUSTER_NAME" 2>/dev/null || echo "")
+    # fi
+fi
+EOF
+    log_success "KUBECONFIG helper added to bashrc"
+else
+    log_success "KUBECONFIG helper already configured"
+fi
+
 log_success "All prerequisites installed successfully!"
+log_info "To use Docker without sudo, run: newgrp docker"
+log_info "Or log out and back in for docker group changes to take effect"
 

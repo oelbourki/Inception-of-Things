@@ -20,7 +20,7 @@ K3D_PORT=${K3D_PORT:-"80:80@loadbalancer 8081:80@loadbalancer 8080:80@loadbalanc
 K3D_SERVERS=${K3D_SERVERS:-1}
 K3D_AGENTS=${K3D_AGENTS:-3}
 
-# activating kubeconfig
+# Try to activate kubeconfig (will be set properly after cluster creation)
 export KUBECONFIG=$(k3d kubeconfig write $CLUSTER_NAME 2>/dev/null || echo "")
 
 # Colors for output
@@ -46,6 +46,13 @@ log_warning() {
 log_error() {
     echo -e "${RED}[K3D]${NC} $1"
 }
+
+# Check if user is in docker group (for non-sudo access)
+# This check is done after logging functions are defined
+if ! groups | grep -q "\bdocker\b" && [ "$(id -u)" -ne 0 ]; then
+    log_warning "User is not in docker group. You may need sudo for k3d commands."
+    log_info "To fix: sudo usermod -aG docker $USER && newgrp docker"
+fi
 
 # Error handling
 handle_error() {
@@ -118,6 +125,28 @@ kubectl config use-context "k3d-$CLUSTER_NAME" 2>/dev/null || true
 mkdir -p "$PROJECT_ROOT/shared"
 cp "$K3D_KUBECONFIG" "$PROJECT_ROOT/shared/kubeconfig"
 log_success "Kubeconfig merged and saved to shared/kubeconfig"
+
+# Export KUBECONFIG for current session and add to bashrc for persistence
+export KUBECONFIG="$K3D_KUBECONFIG"
+log_info "KUBECONFIG exported for current session: $KUBECONFIG"
+
+# Add KUBECONFIG export to bashrc for persistence (if not already present)
+BASH_RC="$HOME/.bashrc"
+if [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != "root" ] && [ -n "$SUDO_USER" ]; then
+    BASH_RC="/home/$SUDO_USER/.bashrc"
+fi
+
+if [ -f "$BASH_RC" ] && ! grep -q "KUBECONFIG.*k3d.*$CLUSTER_NAME" "$BASH_RC" 2>/dev/null; then
+    # Add auto-export if cluster exists
+    cat >> "$BASH_RC" << EOF
+
+# Auto-export KUBECONFIG for K3D cluster (added by k3d.sh)
+if command -v k3d &> /dev/null && k3d cluster list 2>/dev/null | grep -q "$CLUSTER_NAME"; then
+    export KUBECONFIG=\$(k3d kubeconfig write "$CLUSTER_NAME" 2>/dev/null || echo "")
+fi
+EOF
+    log_success "KUBECONFIG auto-export added to $BASH_RC"
+fi
 
 # Verify cluster is running
 log_info "Verifying cluster status..."

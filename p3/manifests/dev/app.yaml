@@ -1,15 +1,15 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: wil-playground-app
+  name: oel-bour-playground-app
   namespace: argocd
   labels:
-    app.kubernetes.io/name: wil-playground
+    app.kubernetes.io/name: oel-bour-playground
     app.kubernetes.io/version: "1.0.0"
 spec:
   project: default
   source:
-    repoURL: https://github.com/oelbourki/wil-playground-argocd
+    repoURL: https://github.com/oelbourki/oel-bour-playground-argocd
     targetRevision: HEAD
     path: manifests
   destination:
