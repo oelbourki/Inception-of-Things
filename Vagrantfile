@@ -29,11 +29,26 @@ Vagrant.configure("2") do |config|
   config.vm.network "forwarded_port", guest: 22, host: 2222     # SSH (Vagrant default)
   config.vm.network "forwarded_port", guest: 443, host: 8443    # HTTPS (optional)
 
-  # Sync current project directory
-  config.vm.synced_folder ".", "/vagrant", type: "virtualbox"
+  # Sync current project directory - use virtualbox with better options
+  # This makes all files and folders accessible at /vagrant in the VM
+  config.vm.synced_folder ".", "/vagrant", 
+    type: "virtualbox",
+    mount_options: ["dmode=775", "fmode=664"],
+    owner: "vagrant",
+    group: "vagrant"
+  
+  # Alternative: If virtualbox type doesn't work, uncomment one of these:
+  # For Linux hosts, NFS is often more reliable:
+  # config.vm.synced_folder ".", "/vagrant", type: "nfs", nfs_version: 4, nfs_udp: false
+  # For cross-platform, rsync is reliable but one-way (host to guest):
+  # config.vm.synced_folder ".", "/vagrant", type: "rsync", rsync__exclude: [".git/", "node_modules/"]
   
   # Sync .ssh directory from host to guest (for Git cloning)
-  config.vm.synced_folder "~/.ssh", "/home/vagrant/.ssh-host", type: "virtualbox"
+  config.vm.synced_folder "~/.ssh", "/home/vagrant/.ssh-host", 
+    type: "virtualbox",
+    mount_options: ["dmode=700", "fmode=600"],
+    owner: "vagrant",
+    group: "vagrant"
 
   # Provisioning: Install essential tools and configure system
   config.vm.provision "shell", inline: <<-SHELL
@@ -56,6 +71,28 @@ Vagrant.configure("2") do |config|
     # Create a projects directory
     mkdir -p /home/vagrant/projects
     chown -R vagrant:vagrant /home/vagrant/projects
+    
+    # Verify synced folder is accessible and show structure
+    echo "Verifying synced folder access..."
+    if [ -d "/vagrant" ]; then
+      echo "✓ /vagrant directory exists"
+      echo "Synced folder contents:"
+      ls -la /vagrant/ | head -20
+      echo ""
+      echo "Available project directories:"
+      ls -d /vagrant/*/ 2>/dev/null | sed 's|/vagrant/||' | sed 's|/$||' || echo "  (checking...)"
+      echo ""
+      echo "You can access all project files at /vagrant/"
+      echo "  - p1/ -> /vagrant/p1/"
+      echo "  - p2/ -> /vagrant/p2/"
+      echo "  - p3/ -> /vagrant/p3/"
+      echo "  - bonus/ -> /vagrant/bonus/"
+      echo "  - docs/ -> /vagrant/docs/"
+    else
+      echo "⚠ WARNING: /vagrant directory not found!"
+      echo "  This may indicate a synced folder issue."
+      echo "  Try: vagrant reload"
+    fi
     
     # Copy SSH keys from synced folder to .ssh directory
     if [ -d "/home/vagrant/.ssh-host" ] && [ "$(ls -A /home/vagrant/.ssh-host)" ]; then
@@ -91,6 +128,15 @@ EOF
     echo "Python version: $(python3 --version)"
     echo "Nested virtualization: Enabled"
     echo "SSH access: vagrant ssh (or ssh -p 2222 vagrant@localhost)"
+    echo ""
+    echo "File Access:"
+    echo "  All project files are available at /vagrant/"
+    echo "  - Main project: /vagrant/"
+    echo "  - Project 1: /vagrant/p1/"
+    echo "  - Project 2: /vagrant/p2/"
+    echo "  - Project 3: /vagrant/p3/"
+    echo "  - Bonus: /vagrant/bonus/"
+    echo "  - Documentation: /vagrant/docs/"
     echo ""
     echo "Port forwarding configured:"
     echo "  - Port 80: HTTP"
