@@ -34,9 +34,6 @@ Vagrant.configure("2") do |config|
   
   # Sync .ssh directory from host to guest (for Git cloning)
   config.vm.synced_folder "~/.ssh", "/home/vagrant/.ssh-host", type: "virtualbox"
-  
-  # Sync sgoinfre directory from host to guest (shared storage)
-  config.vm.synced_folder "/home/oel-bour/sgoinfre", "/home/vagrant/sgoinfre", type: "virtualbox", create: true
 
   # Provisioning: Install essential tools and configure system
   config.vm.provision "shell", inline: <<-SHELL
@@ -74,11 +71,6 @@ Vagrant.configure("2") do |config|
       mkdir -p /home/vagrant/.ssh
       chown -R vagrant:vagrant /home/vagrant/.ssh
       chmod 700 /home/vagrant/.ssh
-    fi
-    
-    # Set proper permissions for sgoinfre directory
-    if [ -d "/home/vagrant/sgoinfre" ]; then
-      chown -R vagrant:vagrant /home/vagrant/sgoinfre
     fi
     
     # Configure SSH for better access

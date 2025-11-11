@@ -1,0 +1,1 @@
+{"dependencies":[["vagrant-vmware-desktop",["= 3.0.5"]]],"checksum":"11696d4ae1b2ec2090dd221b265a4f195ed3e402f15d08605d9cfb815ab73b58","vagrant_version":"2.4.9"}
