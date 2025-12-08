@@ -58,11 +58,18 @@ help: print-header
 
 # Print project header
 print-header:
-	@echo "$(BBLU)████████████████████████"
-	@echo "$(BBLU)█4██2██ ██I██O██T█"
-	@echo "$(BBLU)████████████████████████"
+	@echo "$(BBLU)===================================================="
+	@echo "$(BBLU)"
+	@echo "$(BBLU)\033[17G██╗░█████╗░████████╗"
+	@echo "$(BBLU)\033[17G██║██╔══██╗╚══██╔══╝"
+	@echo "$(BBLU)\033[17G██║██║░░██║░░░██║░░░"
+	@echo "$(BBLU)\033[17G██║██║░░██║░░░██║░░░"
+	@echo "$(BBLU)\033[17G██║╚█████╔╝░░░██║░░░"
+	@echo "$(BBLU)\033[17G╚═╝░╚════╝░░░░╚═╝░░░"
+	@echo "$(BBLU)"
+	@echo "$(BBLU)=======================> p1 <======================="
 	@echo "$(RST)"
-	@echo "$(YELLOW)K3s Cluster for IoT Development$(RST)"
+	@echo "$(YELLOW)K3s Cluster Setup$(RST)"
 	@echo ""
 
 # Main targets

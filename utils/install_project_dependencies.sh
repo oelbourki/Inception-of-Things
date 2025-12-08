@@ -37,10 +37,75 @@ log_step() {
     echo -e "${PURPLE}[STEP]${NC} $1"
 }
 
-# Update system packages
+# Sync system clock (fixes Vagrant VM clock sync issues)
+sync_clock() {
+    log_info "Synchronizing system clock..."
+    
+    # Try to sync clock using timedatectl (most reliable on modern systems)
+    if command -v timedatectl &> /dev/null; then
+        sudo timedatectl set-ntp true 2>/dev/null || true
+    fi
+    
+    # Try to sync using ntpdate if available
+    if command -v ntpdate &> /dev/null; then
+        sudo ntpdate -s pool.ntp.org 2>/dev/null || \
+        sudo ntpdate -s time.nist.gov 2>/dev/null || \
+        sudo ntpdate -s 0.pool.ntp.org 2>/dev/null || true
+    elif command -v chronyd &> /dev/null; then
+        sudo chronyd -q 2>/dev/null || true
+    else
+        # If ntpdate is not available, try to install it (non-blocking)
+        if ! dpkg -l | grep -q ntpdate; then
+            log_info "Installing ntpdate for clock synchronization..."
+            sudo apt-get install -y ntpdate 2>/dev/null || true
+            if command -v ntpdate &> /dev/null; then
+                sudo ntpdate -s pool.ntp.org 2>/dev/null || true
+            fi
+        fi
+    fi
+    
+    # Wait a moment for clock to stabilize
+    sleep 2
+    
+    log_success "Clock synchronized"
+}
+
+# Update system packages with retry logic for clock sync issues
 update_system() {
     log_step "Updating system packages..."
     
+    # Sync clock first to avoid "Release file is not valid yet" errors
+    sync_clock
+    
+    # Retry apt-get update with smart wait time parsing if clock sync issues occur
+    local max_retries=5
+    local retry_count=0
+    
+    while [ $retry_count -lt $max_retries ]; do
+        local update_output
+        update_output=$(sudo apt-get update -y 2>&1) || true
+        
+        if echo "$update_output" | grep -q "not valid yet"; then
+            retry_count=$((retry_count + 1))
+            # Try to extract wait time from error message (e.g., "invalid for another 38s")
+            # Use sed for portability instead of grep -P
+            local wait_time=$(echo "$update_output" | sed -n 's/.*invalid for another \([0-9]*\)s.*/\1/p' | head -1)
+            if [ -z "$wait_time" ]; then
+                wait_time=60  # Default wait time if we can't parse it
+            else
+                wait_time=$((wait_time + 5))  # Add 5 seconds buffer
+            fi
+            
+            log_warning "Clock sync issue detected, waiting ${wait_time}s and retrying (attempt $retry_count/$max_retries)..."
+            sync_clock
+            sleep $wait_time
+        else
+            # Success - break out of retry loop
+            break
+        fi
+    done
+    
+    # Final update attempt (should succeed now)
     sudo apt-get update -y
     sudo apt-get upgrade -y
     
@@ -119,13 +184,44 @@ install_virtualbox() {
 install_vagrant() {
     log_step "Installing Vagrant..."
     
+    # Sync clock before adding repository to avoid clock sync issues
+    sync_clock
+    
     # Add HashiCorp GPG key
     wget -O- https://apt.releases.hashicorp.com/gpg | gpg --dearmor | sudo tee /usr/share/keyrings/hashicorp-archive-keyring.gpg
     
     # Add HashiCorp repository
     echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
     
-    # Update package list
+    # Update package list with retry logic for clock sync issues
+    local max_retries=5
+    local retry_count=0
+    
+    while [ $retry_count -lt $max_retries ]; do
+        local update_output
+        update_output=$(sudo apt-get update 2>&1) || true
+        
+        if echo "$update_output" | grep -q "not valid yet"; then
+            retry_count=$((retry_count + 1))
+            # Try to extract wait time from error message (e.g., "invalid for another 38s")
+            # Use sed for portability instead of grep -P
+            local wait_time=$(echo "$update_output" | sed -n 's/.*invalid for another \([0-9]*\)s.*/\1/p' | head -1)
+            if [ -z "$wait_time" ]; then
+                wait_time=60  # Default wait time if we can't parse it
+            else
+                wait_time=$((wait_time + 5))  # Add 5 seconds buffer
+            fi
+            
+            log_warning "Clock sync issue with HashiCorp repo, waiting ${wait_time}s and retrying (attempt $retry_count/$max_retries)..."
+            sync_clock
+            sleep $wait_time
+        else
+            # Success - break out of retry loop
+            break
+        fi
+    done
+    
+    # Final update attempt (should succeed now)
     sudo apt-get update
     
     # Install Vagrant

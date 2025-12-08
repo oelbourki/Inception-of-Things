@@ -1,18 +1,9 @@
 #!/bin/bash
 
-# 42 IOT - Bonus Prerequisites Script
-# ====================================
-# Installs required tools: Git, Helm
+# 42 IOT - Prerequisites Installation Script
+# ===========================================
 
 set -euo pipefail
-
-# Load environment variables from parent directory
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
-
-if [ -f "$PROJECT_ROOT/.env" ]; then
-    source "$PROJECT_ROOT/.env"
-fi
 
 # Colors for output
 RED='\033[0;31m'
@@ -23,79 +14,52 @@ NC='\033[0m'
 
 # Logging functions
 log_info() {
-    echo -e "${BLUE}[PREREQS]${NC} $1"
+    echo -e "${BLUE}[PREREQ]${NC} $1"
 }
 
 log_success() {
-    echo -e "${GREEN}[PREREQS]${NC} $1"
+    echo -e "${GREEN}[PREREQ]${NC} $1"
 }
 
 log_warning() {
-    echo -e "${YELLOW}[PREREQS]${NC} $1"
+    echo -e "${YELLOW}[PREREQ]${NC} $1"
 }
 
 log_error() {
-    echo -e "${RED}[PREREQS]${NC} $1"
+    echo -e "${RED}[PREREQ]${NC} $1"
 }
-
-# Error handling
-handle_error() {
-    log_error "Script failed at line $1"
-    exit 1
-}
-
-trap 'handle_error $LINENO' ERR
 
 log_info "Installing prerequisites..."
 
-# Check OS
-if [[ "$OSTYPE" == "linux-gnu"* ]]; then
-    # Install Git
-    if command -v git &> /dev/null; then
-        log_success "Git is already installed"
-    else
-        log_info "Installing Git..."
-        sudo apt-get update
-        sudo apt-get install -y git
-        log_success "Git installed"
-    fi
-
-    # Install Helm
-    if command -v helm &> /dev/null; then
-        log_success "Helm is already installed ($(helm version --short))"
-    else
-        log_info "Installing Helm..."
-        if command -v snap &> /dev/null; then
-            sudo snap install helm --classic
-        else
-            log_warning "snap not found, installing Helm via script..."
-            curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
-        fi
-        log_success "Helm installed"
-    fi
-
-elif [[ "$OSTYPE" == "darwin"* ]]; then
-    # macOS
-    if command -v git &> /dev/null; then
-        log_success "Git is already installed"
-    else
-        log_info "Installing Git (requires Homebrew)..."
-        brew install git
-        log_success "Git installed"
-    fi
-
-    if command -v helm &> /dev/null; then
-        log_success "Helm is already installed ($(helm version --short))"
-    else
-        log_info "Installing Helm (requires Homebrew)..."
-        brew install helm
-        log_success "Helm installed"
-    fi
-
-else
-    log_error "Unsupported OS: $OSTYPE"
+# Update package list
+log_info "Updating package list..."
+sudo apt-get update -y >/dev/null 2>&1 || {
+    log_error "Failed to update package list"
     exit 1
+}
+
+# Install Git if not present
+if ! command -v git >/dev/null 2>&1; then
+    log_info "Installing Git..."
+    sudo apt-get install -y git >/dev/null 2>&1 || {
+        log_error "Failed to install Git"
+        exit 1
+    }
+    log_success "Git installed"
+else
+    log_success "Git already installed"
 fi
 
-log_success "All prerequisites installed!"
+# Install curl if not present
+if ! command -v curl >/dev/null 2>&1; then
+    log_info "Installing curl..."
+    sudo apt-get install -y curl >/dev/null 2>&1 || {
+        log_error "Failed to install curl"
+        exit 1
+    }
+    log_success "curl installed"
+else
+    log_success "curl already installed"
+fi
 
+log_success "All prerequisites installed"
