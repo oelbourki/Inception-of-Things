@@ -1,4 +1,4 @@
-# 42 IOT - Inception-of-Things Project
+# Inception-of-Things Project
 
 A comprehensive Kubernetes and GitOps learning project that demonstrates container orchestration, cluster management, and continuous deployment practices using K3s, K3D, ArgoCD, and GitLab.
 
@@ -437,13 +437,8 @@ cd p3 && make cleanup-full
 - [ArgoCD Documentation](https://argo-cd.readthedocs.io/)
 - [Kubernetes Documentation](https://kubernetes.io/docs/)
 - [Vagrant Documentation](https://www.vagrantup.com/docs)
-
-## 📄 License
-
-This project is part of the 42 School curriculum.
-
 ---
 
-**Author**: oel-bour (Otmane El Bourki)  
-**Project**: 42 IOT - Inception-of-Things
+**Author**: Otmane El Bourki
+**Project**: Inception-of-Things
 
