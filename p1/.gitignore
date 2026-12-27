@@ -1,9 +1,8 @@
 # Environment files
 .env
 
-# Shared resources
-# shared/token
-# shared/*.log
+# Shared resources (the cluster token is created on each start)
+shared/
 
 # Vagrant
 .vagrant/
